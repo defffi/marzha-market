@@ -49,11 +49,11 @@ export const siteConfig = {
     },
     ozonBank: {
       enabled: true,
-      tag: 'Реклама · РКО и регистрация ИП для Ozon',
+      tag: 'Реклама · ООО «ОЗОН Банк», ИНН 9703077050 · erid: 2SDnjcsjUS8',
       title: 'Счёт для бизнеса и бесплатная регистрация ИП от Ozon Банка',
       description: 'Открытие ИП без госпошлины и поездок в налоговую, выгодные тарифы для продавцов Ozon и бесплатное обслуживание.',
       cta: 'Открыть счёт Ozon →',
-      url: process.env.AFF_OZON_BANK_URL || '',
+      url: process.env.AFF_OZON_BANK_URL || 'https://advt.pro/product/ProductId~01JN3KNYFW62YE50JFQGNC7RGW!ExecutorId~01MA4VZ6PBY5DJ1CXH8TVCWSRE!UserId~01MA4VZ6477KQR9GFCEHQ15QVW!LegacyUserId~6167711?erid=2SDnjcsjUS8',
     },
     alfaBank: {
       enabled: true,
