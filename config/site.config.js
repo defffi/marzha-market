@@ -7,11 +7,10 @@
 export const siteConfig = {
   brandName: 'МаржаМаркет',
   tagline: 'Калькулятор реальной прибыли и юнит-экономики Wildberries и Ozon',
-  // После покупки домена замените на https://ваш-домен.ru (без слэша на конце)
-  siteUrl: process.env.SITE_URL || 'https://defffi.github.io/marzha-market',
-  // Базовый путь: '/marzha-market/' для бесплатного адреса defffi.github.io/marzha-market/
-  // Замените на '/' когда привяжете свой .ru домен!
-  basePath: process.env.BASE_PATH || '/marzha-market/',
+  // Ваш домен (без слэша на конце)
+  siteUrl: process.env.SITE_URL || 'https://marzhamarket.ru',
+  // Базовый путь '/' для своего домена marzhamarket.ru
+  basePath: process.env.BASE_PATH || '/',
   contactEmail: 'support@dokismeta.ru',
   year: new Date().getFullYear(),
 
