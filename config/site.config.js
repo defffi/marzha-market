@@ -21,8 +21,8 @@ export const siteConfig = {
     label: 'Сметы, счета и договоры для ИП → ДокиСмета',
   },
 
-  // Яндекс.Метрика и подтверждение Вебмастера (впишите после добавления домена)
-  yandexMetrikaId: process.env.YANDEX_METRIKA_ID || '',
+  // Яндекс.Метрика и подтверждение Вебмастера
+  yandexMetrikaId: process.env.YANDEX_METRIKA_ID || '115197210',
   yandexVerification: process.env.YANDEX_VERIFICATION || '',
   googleVerification: process.env.GOOGLE_VERIFICATION || '',
 
@@ -41,11 +41,11 @@ export const siteConfig = {
   affiliates: {
     wbBank: {
       enabled: true,
-      tag: 'Реклама · РКО для селлеров Wildberries',
+      tag: 'Реклама · ООО «Вайлдберриз Банк» · РКО для селлеров WB',
       title: 'Расчётный счёт для селлеров WB — 0 ₽ обслуживание и переводы без комиссии',
       description: 'Специальные условия для продавцов Wildberries: быстрые зачисления выручки, бесплатное открытие счёта и встроенная онлайн-бухгалтерия.',
       cta: 'Открыть счёт для WB →',
-      url: process.env.AFF_WB_BANK_URL || '',
+      url: process.env.AFF_WB_BANK_URL || 'https://advt.pro/product/ProductId~01M8TS9E6HBB5AK22PSYE2NN9Y!ExecutorId~01MA4VZ6PBY5DJ1CXH8TVCWSRE!UserId~01MA4VZ6477KQR9GFCEHQ15QVW!LegacyUserId~6167711',
     },
     ozonBank: {
       enabled: true,
