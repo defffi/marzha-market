@@ -57,11 +57,11 @@ export const siteConfig = {
     },
     alfaBank: {
       enabled: true,
-      tag: 'Реклама · РКО для ИП и маркетплейсов',
+      tag: 'Реклама · АО «АЛЬФА-БАНК», ИНН 7728168971 · erid: 2SDnjcSrq6L',
       title: 'Расчётный счёт для ИП и ООО — 0 ₽ за открытие и обслуживание',
       description: 'Удобный вывод прибыли на личную карту, бесплатная бухгалтерия для УСН и персональные бонусы для селлеров.',
       cta: 'Узнать условия →',
-      url: process.env.AFF_ALFA_BANK_URL || '',
+      url: process.env.AFF_ALFA_BANK_URL || 'https://advt.pro/product/ProductId~01HAPQ6X6BVVS91EJNR4DNA3F1!ExecutorId~01MA4VZ6PBY5DJ1CXH8TVCWSRE!UserId~01MA4VZ6477KQR9GFCEHQ15QVW!LegacyUserId~6167711?erid=2SDnjcSrq6L',
     },
   },
 };
