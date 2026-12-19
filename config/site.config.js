@@ -24,7 +24,7 @@ export const siteConfig = {
   // Яндекс.Метрика и подтверждение Вебмастера
   yandexMetrikaId: process.env.YANDEX_METRIKA_ID || '115197210',
   yandexVerification: process.env.YANDEX_VERIFICATION || 'cf64c3bdea6f93a6',
-  googleVerification: process.env.GOOGLE_VERIFICATION || '',
+  googleVerification: process.env.GOOGLE_VERIFICATION || 'BHpkukI-QhX8YiCnzkC2zu2gNJ0IUMMQGou9Jyzz9CU',
 
   // Поддержка проекта / Boosty
   boostyUrl: 'https://boosty.to/dokismeta/donate',
