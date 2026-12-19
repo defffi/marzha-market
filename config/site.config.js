@@ -23,7 +23,7 @@ export const siteConfig = {
 
   // Яндекс.Метрика и подтверждение Вебмастера
   yandexMetrikaId: process.env.YANDEX_METRIKA_ID || '115197210',
-  yandexVerification: process.env.YANDEX_VERIFICATION || '',
+  yandexVerification: process.env.YANDEX_VERIFICATION || 'cf64c3bdea6f93a6',
   googleVerification: process.env.GOOGLE_VERIFICATION || '',
 
   // Поддержка проекта / Boosty
