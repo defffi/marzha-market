@@ -1,6 +1,6 @@
 import { siteConfig } from '../../config/site.config.js';
 import { CATEGORIES } from '../data/categories.js';
-import { calculateUnitEconomics } from '../lib/calc-engine.js';
+import { calculateUnitEconomics, WAREHOUSES } from '../lib/calc-engine.js';
 
 export function esc(str = '') {
   return String(str)
@@ -76,7 +76,8 @@ export function renderLayout({
     { id: 'wb', href: hrefPath('wb/'), label: 'Wildberries' },
     { id: 'ozon', href: hrefPath('ozon/'), label: 'Ozon' },
     { id: 'compare', href: hrefPath('compare/'), label: 'WB vs Ozon' },
-    { id: 'price', href: hrefPath('price-finder/'), label: 'Подбор цены' },
+    { id: 'warehouses', href: hrefPath('warehouses/'), label: 'Склады' },
+    { id: 'taxes', href: hrefPath('taxes/'), label: 'Налоги 2026' },
     { id: 'categories', href: hrefPath('categories/'), label: 'Категории (20)' },
   ];
 
@@ -153,6 +154,9 @@ export function renderLayout({
           <li><a href="${hrefPath('ozon/')}">Калькулятор Ozon</a></li>
           <li><a href="${hrefPath('compare/')}">Сравнение WB vs Ozon</a></li>
           <li><a href="${hrefPath('price-finder/')}">Подбор цены под маржу</a></li>
+          <li><a href="${hrefPath('warehouses/')}">Логистика по складам и ИЛ</a></li>
+          <li><a href="${hrefPath('taxes/')}">Налоги селлера 2026 (УСН/НДС)</a></li>
+          <li><a href="${hrefPath('ip-vs-samozanyatyy/')}">Самозанятый или ИП на МП</a></li>
         </ul>
       </div>
       <div>
@@ -259,7 +263,19 @@ export function renderCalculatorWidget({
               </div>
             </div>
 
-            <div class="divider">Комиссия, логистика и возвраты («покатушки»)</div>
+            <div class="divider">Комиссия, склад и возвраты («покатушки»)</div>
+            <div class="field mb-12">
+              <label class="label" for="mmWarehousePreset">Быстрый выбор склада WB / Индекса локализации Ozon</label>
+              <select id="mmWarehousePreset" class="select">
+                <option value="custom">Свой коэффициент вручную</option>
+                ${WAREHOUSES.map(
+                  (w) =>
+                    `<option value="${esc(w.id)}" data-coef="${w.coef}" data-mp="${w.mp}"${
+                      w.id === (defaultMarketplace === 'ozon' ? 'ozon-il-norm' : 'wb-base') ? ' selected' : ''
+                    }>${esc(w.name)} — ${esc(w.note)}</option>`
+                ).join('')}
+              </select>
+            </div>
             <div class="form-row-4">
               <div class="field">
                 <label class="label" for="mmComm">Комиссия, %</label>
@@ -315,6 +331,7 @@ export function renderCalculatorWidget({
                   <option value="usn6_nds5">УСН 6% + НДС 5%</option>
                   <option value="usn6_nds7">УСН 6% + НДС 7%</option>
                   <option value="usn15">УСН Доходы − Расходы 15%</option>
+                  <option value="usn15_nds5">УСН 15% + НДС 5%</option>
                   <option value="npd4">Самозанятый (НПД 4%)</option>
                   <option value="npd6">Самозанятый (НПД 6%)</option>
                   <option value="none">Без налога</option>
@@ -323,8 +340,12 @@ export function renderCalculatorWidget({
             </div>
 
             <details class="adv-box mt-12">
-              <summary>Ручная корректировка логистики (если знаете точный тариф склада)</summary>
-              <div class="form-row-2 mt-10">
+              <summary>СПП (скидка WB Кошелька / Ozon Карты) и ручная логистика</summary>
+              <div class="form-row-3 mt-10">
+                <div class="field">
+                  <label class="label" for="mmSpp">Скидка СПП / площадки, %</label>
+                  <input type="number" id="mmSpp" class="input" min="0" max="50" step="1" placeholder="напр. 20">
+                </div>
                 <div class="field">
                   <label class="label" for="mmCustomDelivery">Доставка до клиента вручную, ₽</label>
                   <input type="number" id="mmCustomDelivery" class="input" placeholder="авто по литрам">

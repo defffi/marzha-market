@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { siteConfig } from '../config/site.config.js';
 import { CATEGORIES } from '../src/data/categories.js';
+import { WAREHOUSES, estimateLogistics, calcVolumeLiters, compareTaxRegimes } from '../src/lib/calc-engine.js';
 import {
   esc,
   hrefPath,
@@ -100,10 +101,13 @@ const homeExtras = `
           )
           .join('')}
       </div>
-      <div class="mt-16">
-        <a href="${hrefPath('categories/')}" class="btn btn-outline">Смотреть все 20 категорий →</a>
+      <div class="mt-16" style="display:flex;flex-wrap:wrap;gap:8px;">
+        <a href="${hrefPath('categories/')}" class="btn btn-outline">Все 20 категорий →</a>
         <a href="${hrefPath('compare/')}" class="btn btn-outline">Сравнить WB vs Ozon →</a>
-        <a href="${hrefPath('price-finder/')}" class="btn btn-outline">Подобрать цену под маржу →</a>
+        <a href="${hrefPath('price-finder/')}" class="btn btn-outline">Подбор цены под маржу →</a>
+        <a href="${hrefPath('warehouses/')}" class="btn btn-outline">Логистика по складам и ИЛ →</a>
+        <a href="${hrefPath('taxes/')}" class="btn btn-outline">Налоги селлера 2026 →</a>
+        <a href="${hrefPath('ip-vs-samozanyatyy/')}" class="btn btn-outline">Самозанятый или ИП →</a>
       </div>
 
       <div class="grid-3 mt-24">
@@ -445,6 +449,306 @@ for (const cat of CATEGORIES) {
   );
   registerUrl(canonicalPath, '0.8');
 }
+
+// 7a. Калькулятор логистики по складам WB и индексу локализации Ozon (/warehouses/)
+const defaultVol = calcVolumeLiters(28, 18, 10);
+const koledinoBase = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: 1.85 });
+const koledinoEff = (koledinoBase.delivery + (1 - 0.8) * koledinoBase.returnCost) / 0.8;
+
+writePage(
+  'warehouses/index.html',
+  renderLayout({
+    title: 'Калькулятор логистики по складам Wildberries и индексу локализации Ozon 2026 (в литрах)',
+    description:
+      'Рассчитайте стоимость доставки и хранения по складам WB (Коледино, Электросталь, Казань, Краснодар, Невинномысск, Тула) и индексу локализации Ozon по габаритам коробки и проценту выкупа.',
+    canonicalPath: '/warehouses/',
+    activeNav: 'warehouses',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Как считается объём упаковки в литрах на Wildberries и Ozon?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Объём в литрах равен произведению Длины × Ширины × Высоты (в сантиметрах), делённому на 1000. Например, коробка 28×18×10 см имеет объём 5,04 л.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'На каких складах Wildberries самая дешёвая логистика?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Региональные и южные склады (Невинномысск, Тула/Алексин, Краснодар, Казань) обычно имеют коэффициент ниже центральных хабов МО (Коледино, Подольск), что экономит 40–120 ₽ на каждом выкупленном заказе.',
+          },
+        },
+      ],
+    },
+    bodyHtml: `
+      <section class="calc-hero">
+        <div class="container">
+          <span class="pill">Расчёт по литрам · Склады WB + Индекс локализации Ozon</span>
+          <h1 class="mt-8">Калькулятор логистики по складам Wildberries и ИЛ Ozon</h1>
+          <p class="muted mt-6">Введите габариты упаковки и процент выкупа — сравните реальную стоимость доставки и переплату за «покатушки» на разных складах.</p>
+
+          <div class="card pad mt-20 no-print">
+            <div class="form-row-4">
+              <div class="field">
+                <label class="label" for="whL">Габариты Д×Ш×В, см</label>
+                <div class="triple-input">
+                  <input type="number" id="whL" class="input" value="28" min="1">
+                  <input type="number" id="whW" class="input" value="18" min="1">
+                  <input type="number" id="whH" class="input" value="10" min="1">
+                </div>
+              </div>
+              <div class="field">
+                <label class="label" for="whPrice">Цена товара, ₽</label>
+                <input type="number" id="whPrice" class="input" value="1590" min="10">
+              </div>
+              <div class="field">
+                <label class="label" for="whBuyout">Процент выкупа, %</label>
+                <input type="number" id="whBuyout" class="input" value="80" min="10" max="100">
+              </div>
+              <div class="field">
+                <label class="label" for="whQty">Партия, шт.</label>
+                <input type="number" id="whQty" class="input" value="100" min="1">
+              </div>
+            </div>
+            <div class="small muted mt-10" id="whVolumeSummary">Объём коробки: <strong>${defaultVol} л</strong></div>
+          </div>
+
+          <div class="table-scroll card pad mt-16">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Склад / Кластер</th>
+                  <th class="num">Коэф.</th>
+                  <th class="num">В 1 сторону</th>
+                  <th class="num">С учётом выкупа</th>
+                  <th class="num">Хранение (25 дн.)</th>
+                  <th class="num">Разница к Коледино (партия)</th>
+                </tr>
+              </thead>
+              <tbody id="whTableBody">
+                ${WAREHOUSES.map((w) => {
+                  const est = estimateLogistics({ marketplace: w.mp, scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: w.coef });
+                  const eff = Math.round((est.delivery + (1 - 0.8) * est.returnCost) / 0.8);
+                  const stor = Math.round(est.storagePerDay * 25);
+                  const diffBatch = Math.round((koledinoEff - eff) * 100);
+                  const diffStr = diffBatch > 0 ? `+${diffBatch.toLocaleString('ru-RU')} ₽ экономии` : diffBatch < 0 ? `${diffBatch.toLocaleString('ru-RU')} ₽` : 'база МО';
+                  return `<tr>
+                    <td><strong>${esc(w.name)}</strong><div class="small muted">${esc(w.note)}</div></td>
+                    <td class="num">×${w.coef.toFixed(2)}</td>
+                    <td class="num">${est.delivery} ₽</td>
+                    <td class="num"><strong>${eff} ₽</strong></td>
+                    <td class="num">${stor} ₽</td>
+                    <td class="num" style="color:${diffBatch > 0 ? '#059669' : diffBatch < 0 ? '#dc2626' : '#52607a'};font-weight:600;">${diffStr}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-24">${renderAffiliateCard('wbBank')}</div>
+        </div>
+      </section>
+    `,
+    pageInit: { mode: 'warehouses' },
+  })
+);
+registerUrl('/warehouses/', '0.9');
+
+// 7b. Калькулятор налогов селлера 2026 (/taxes/)
+const defaultTaxes = compareTaxRegimes({ monthlyRevenue: 450000, monthlyCogs: 160000, monthlyMpFees: 155000 });
+
+writePage(
+  'taxes/index.html',
+  renderLayout({
+    title: 'Калькулятор налогов селлера WB и Ozon 2026 — УСН 6% vs УСН 15% vs НДС 5%',
+    description:
+      'Сравните налоги для продавцов Wildberries и Ozon в 2026 году: УСН 6% с полной реализации (с вычетом взносов ИП), УСН 15% Доходы−Расходы, НДС 5% и НПД.',
+    canonicalPath: '/taxes/',
+    activeNav: 'taxes',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'С какой суммы платится налог УСН 6% на Wildberries и Ozon?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Налог УСН «Доходы» 6% рассчитывается со всей суммы реализации товара покупателям по отчёту маркетплейса (до удержания комиссии, логистики и рекламы), но уменьшается на страховые взносы ИП.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Когда УСН 15% выгоднее УСН 6% для селлера?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Если подтверждённые документами расходы (закупка с накладными + комиссия, логистика и реклама маркетплейса) превышают 65–70% от выручки, УСН «Доходы минус расходы» 15% (или региональная льготная ставка) обычно оказывается выгоднее УСН 6%.',
+          },
+        },
+      ],
+    },
+    bodyHtml: `
+      <section class="calc-hero">
+        <div class="container">
+          <span class="pill">Актуальные правила ФНС 2026 · Учёт страховых взносов ИП</span>
+          <h1 class="mt-8">Калькулятор налогов селлера Wildberries и Ozon</h1>
+          <p class="muted mt-6">Узнайте, какой налоговый режим оставит больше чистой прибыли на вашем обороте с учётом правил расчёта с полной реализации и вычета взносов ИП.</p>
+
+          <div class="card pad mt-20 no-print">
+            <div class="form-row-3">
+              <div class="field">
+                <label class="label" for="txRev">Продажи покупателям в месяц, ₽</label>
+                <input type="number" id="txRev" class="input" value="450000" step="10000" min="0">
+              </div>
+              <div class="field">
+                <label class="label" for="txCogs">Закупка + упаковка (с документами), ₽</label>
+                <input type="number" id="txCogs" class="input" value="160000" step="5000" min="0">
+              </div>
+              <div class="field">
+                <label class="label" for="txMp">Комиссия + логистика + реклама МП, ₽</label>
+                <input type="number" id="txMp" class="input" value="155000" step="5000" min="0">
+              </div>
+            </div>
+          </div>
+
+          <div id="txWinnerBanner" class="winner-banner mt-16"></div>
+
+          <div class="table-scroll card pad mt-16">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Налоговый режим</th>
+                  <th class="num">Налог + взносы / мес</th>
+                  <th class="num">Эфф. нагрузка</th>
+                  <th class="num">Чистая прибыль / мес</th>
+                  <th class="num">Чистая прибыль / год</th>
+                </tr>
+              </thead>
+              <tbody id="txTableBody">
+                ${defaultTaxes
+                  .map(
+                    (t) => `<tr>
+                      <td><strong>${esc(t.name)}</strong><div class="small muted">${esc(t.note)}</div></td>
+                      <td class="num">${t.tax.toLocaleString('ru-RU')} ₽</td>
+                      <td class="num">${t.effRate}%</td>
+                      <td class="num"><strong>${t.netProfit.toLocaleString('ru-RU')} ₽</strong></td>
+                      <td class="num">${(t.netProfit * 12).toLocaleString('ru-RU')} ₽</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="mt-24">${renderAffiliateCard('alfaBank')}</div>
+        </div>
+      </section>
+    `,
+    pageInit: { mode: 'taxes' },
+  })
+);
+registerUrl('/taxes/', '0.9');
+
+// 7c. Самозанятый или ИП на маркетплейсах (/ip-vs-samozanyatyy/)
+writePage(
+  'ip-vs-samozanyatyy/index.html',
+  renderLayout({
+    title: 'Самозанятый или ИП на Wildberries и Ozon в 2026 — что выбрать и калькулятор',
+    description:
+      'Подробное сравнение самозанятости (НПД) и ИП на УСН для торговли на Wildberries и Ozon: можно ли перепродавать товары, лимит 2,4 млн ₽, Честный ЗНАК и расчёт налогов.',
+    canonicalPath: '/ip-vs-samozanyatyy/',
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: [
+        {
+          '@type': 'Question',
+          name: 'Можно ли самозанятому перепродавать товары из Китая или с Садовода на WB и Ozon?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Нет. По закону № 422-ФЗ плательщики НПД (самозанятые) имеют право продавать только товары собственного производства, не подлежащие обязательной маркировке «Честный ЗНАК». Для перепродажи любых закупленных товаров необходимо открыть ИП.',
+          },
+        },
+        {
+          '@type': 'Question',
+          name: 'Сколько стоит открыть ИП для маркетплейсов?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'При подаче заявления онлайн через банк-партнёр госпошлина 800 ₽ не уплачивается, электронная подпись выпускается бесплатно, а расчётный счёт открывается за 0 ₽ без поездок в налоговую.',
+          },
+        },
+      ],
+    },
+    bodyHtml: `
+      <section class="calc-hero">
+        <div class="container narrow">
+          <span class="pill">Быстрый чек-лист + расчёт · Закон 422-ФЗ и УСН</span>
+          <h1 class="mt-8">Самозанятый или ИП для Wildberries и Ozon: что выбрать?</h1>
+          <p class="muted mt-6">Проверьте за 15 секунд, подходит ли вам самозанятость по закону, и посчитайте разницу по деньгам с ИП на УСН.</p>
+
+          <div class="card pad mt-20 no-print">
+            <div class="form-row-3">
+              <div class="field">
+                <label class="label" for="ipOrigin">Происхождение товара</label>
+                <select id="ipOrigin" class="select">
+                  <option value="resale">Закупаю оптом / Китай / РФ (перепродажа)</option>
+                  <option value="own">Делаю своими руками (без маркировки ЧЗ)</option>
+                  <option value="marked">Товар с маркировкой «Честный ЗНАК» (одежда, обувь и др.)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="ipMonthlyRev">Планируемые продажи в мес., ₽</label>
+                <input type="number" id="ipMonthlyRev" class="input" value="300000" step="20000" min="10000">
+              </div>
+              <div class="field">
+                <label class="label" for="ipExpensesPct">Закупка + комиссия + логистика, %</label>
+                <input type="number" id="ipExpensesPct" class="input" value="70" min="10" max="95">
+              </div>
+            </div>
+          </div>
+
+          <div id="ipVerdictBox" class="winner-banner mt-16">
+            ⚠️ Для перепродажи закупленных товаров самозанятость (НПД) запрещена законом 422-ФЗ — для старта на WB и Ozon требуется ИП (открывается онлайн за 0 ₽ без госпошлины).
+          </div>
+
+          <div class="mt-20">${renderAffiliateCard('ozonBank')}</div>
+
+          <div class="card pad mt-20">
+            <h2>Сравнение Самозанятого (НПД) и ИП на маркетплейсах</h2>
+            <div class="table-scroll mt-12">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Критерий</th>
+                    <th>Самозанятый (НПД)</th>
+                    <th>ИП на УСН (6% / 15%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>Перепродажа готовых товаров</strong></td><td style="color:#dc2626;font-weight:600;">Запрещено законом</td><td style="color:#059669;font-weight:600;">Разрешено без ограничений</td></tr>
+                  <tr><td><strong>Маркировка «Честный ЗНАК»</strong> (одежда, обувь, текстиль, БАДы)</td><td style="color:#dc2626;font-weight:600;">Недоступно</td><td style="color:#059669;font-weight:600;">Полный доступ</td></tr>
+                  <tr><td><strong>Лимит выручки в год</strong></td><td>До 2,4 млн ₽ (~200 тыс./мес)</td><td>До 60 млн ₽ без НДС (до 450 млн ₽ с НДС)</td></tr>
+                  <tr><td><strong>Наем сотрудников / фулфилмент по договору</strong></td><td>Нельзя нанимать в штат</td><td>Можно</td></tr>
+                  <tr><td><strong>Стоимость регистрации онлайн через банк</strong></td><td>0 ₽</td><td><strong>0 ₽</strong> (без госпошлины 800 ₽ и без поездок в ФНС)</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="mt-16" id="ipMathSummary"></div>
+          </div>
+
+          <div class="mt-20">${renderAffiliateCard('wbBank')}</div>
+        </div>
+      </section>
+    `,
+    pageInit: { mode: 'ip-vs-npd' },
+  })
+);
+registerUrl('/ip-vs-samozanyatyy/', '0.9');
 
 // 8. Страница конфиденциальности (/privacy/)
 writePage(

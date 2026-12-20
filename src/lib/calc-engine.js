@@ -3,6 +3,24 @@
  * Работает одинаково в Node.js (при генерации SEO-примеров и тестах) и в браузере (ES module).
  */
 
+export const WAREHOUSES = [
+  { id: 'wb-base', mp: 'wb', name: 'WB · Базовый тариф (×1.00)', short: 'Базовый ×1.00', coef: 1.0, note: 'Базовая ставка 1 л' },
+  { id: 'wb-koledino', mp: 'wb', name: 'WB · Коледино, МО (×1.85)', short: 'Коледино ×1.85', coef: 1.85, note: 'Центральный хаб МО' },
+  { id: 'wb-podolsk', mp: 'wb', name: 'WB · Подольск, МО (×1.65)', short: 'Подольск ×1.65', coef: 1.65, note: 'Московская обл.' },
+  { id: 'wb-elektrostal', mp: 'wb', name: 'WB · Электросталь, МО (×1.55)', short: 'Электросталь ×1.55', coef: 1.55, note: 'Восток МО' },
+  { id: 'wb-kazan', mp: 'wb', name: 'WB · Казань (×1.40)', short: 'Казань ×1.40', coef: 1.4, note: 'Поволжье + Центр' },
+  { id: 'wb-spb', mp: 'wb', name: 'WB · СПб Шушары / Уткина Заводь (×1.45)', short: 'СПб ×1.45', coef: 1.45, note: 'Северо-Запад' },
+  { id: 'wb-ekb', mp: 'wb', name: 'WB · Екатеринбург (×1.50)', short: 'Екатеринбург ×1.50', coef: 1.5, note: 'Урал' },
+  { id: 'wb-nsk', mp: 'wb', name: 'WB · Новосибирск (×1.55)', short: 'Новосибирск ×1.55', coef: 1.55, note: 'Сибирь' },
+  { id: 'wb-krasnodar', mp: 'wb', name: 'WB · Краснодар (×1.30)', short: 'Краснодар ×1.30', coef: 1.3, note: 'Юг РФ' },
+  { id: 'wb-tula', mp: 'wb', name: 'WB · Тула / Алексин (×1.25)', short: 'Тула ×1.25', coef: 1.25, note: 'Низкий коэф. рядом с ЦФО' },
+  { id: 'wb-nevinnomyssk', mp: 'wb', name: 'WB · Невинномысск (×1.10)', short: 'Невинномысск ×1.10', coef: 1.1, note: 'Один из самых дешёвых складов' },
+  { id: 'ozon-il-high', mp: 'ozon', name: 'Ozon · Высокий ИЛ 75–100% (×0.85)', short: 'Ozon ИЛ 75%+ ×0.85', coef: 0.85, note: 'Скидка за распределение по кластерам' },
+  { id: 'ozon-il-norm', mp: 'ozon', name: 'Ozon · Базовый ИЛ 65–74% (×1.00)', short: 'Ozon ИЛ норма ×1.00', coef: 1.0, note: 'Стандартный тариф без наценки' },
+  { id: 'ozon-il-low', mp: 'ozon', name: 'Ozon · Низкий ИЛ 50–64% (×1.35)', short: 'Ozon ИЛ <65% ×1.35', coef: 1.35, note: 'Отгрузка из 1 кластера на всю РФ' },
+  { id: 'ozon-il-min', mp: 'ozon', name: 'Ozon · Без локализации <50% (×1.65)', short: 'Ozon ИЛ <50% ×1.65', coef: 1.65, note: 'Максимальная наценка логистики' },
+];
+
 export function calcVolumeLiters(l, w, h) {
   const vol = ((Number(l) || 0) * (Number(w) || 0) * (Number(h) || 0)) / 1000;
   return Math.max(0.1, Number(vol.toFixed(2)));
@@ -63,6 +81,8 @@ export function calculateUnitEconomics(input) {
   const defectPct = Math.max(0, Number(input.defectPct ?? 2));
   const storageDays = Math.max(0, Number(input.storageDays ?? 25));
   const warehouseCoef = Math.max(0.5, Number(input.warehouseCoef ?? 1));
+  const sppPct = Math.max(0, Math.min(50, Number(input.sppPct) || 0));
+  const buyerPriceWithSpp = Math.round(price * (1 - sppPct / 100));
   const taxMode = input.taxMode || 'usn6';
 
   const volumeLiters = calcVolumeLiters(input.l ?? 20, input.w ?? 15, input.h ?? 8);
@@ -105,6 +125,10 @@ export function calculateUnitEconomics(input) {
   } else if (taxMode === 'usn15') {
     tax = Math.max(price * 0.01, Math.max(0, preTaxProfit) * 0.15);
     taxLabel = 'УСН Доходы−Расходы 15%';
+  } else if (taxMode === 'usn15_nds5') {
+    const nds = (price * 5) / 105;
+    tax = Math.max((price - nds) * 0.01, Math.max(0, preTaxProfit - nds) * 0.15) + nds;
+    taxLabel = 'УСН 15% + НДС 5%';
   } else if (taxMode === 'npd4') {
     tax = price * 0.04;
     taxLabel = 'Самозанятый (НПД 4%)';
@@ -153,6 +177,8 @@ export function calculateUnitEconomics(input) {
     batchInvestment,
     batchProfit,
     breakEvenPrice,
+    sppPct,
+    buyerPriceWithSpp,
     payoutFromMp: Math.max(0, price - mpFees),
   };
 }
@@ -185,6 +211,8 @@ function calculateUnitEconomicsWithoutSolver(input) {
   const defectPct = Math.max(0, Number(input.defectPct ?? 2));
   const storageDays = Math.max(0, Number(input.storageDays ?? 25));
   const warehouseCoef = Math.max(0.5, Number(input.warehouseCoef ?? 1));
+  const sppPct = Math.max(0, Math.min(50, Number(input.sppPct) || 0));
+  const buyerPriceWithSpp = Math.round(price * (1 - sppPct / 100));
   const taxMode = input.taxMode || 'usn6';
 
   const volumeLiters = calcVolumeLiters(input.l ?? 20, input.w ?? 15, input.h ?? 8);
@@ -210,6 +238,10 @@ function calculateUnitEconomicsWithoutSolver(input) {
   else if (taxMode === 'usn6_nds5') tax = price * 0.06 + (price * 5) / 105;
   else if (taxMode === 'usn6_nds7') tax = price * 0.06 + (price * 7) / 107;
   else if (taxMode === 'usn15') tax = Math.max(price * 0.01, Math.max(0, preTaxProfit) * 0.15);
+  else if (taxMode === 'usn15_nds5') {
+    const nds = (price * 5) / 105;
+    tax = Math.max((price - nds) * 0.01, Math.max(0, preTaxProfit - nds) * 0.15) + nds;
+  }
   else if (taxMode === 'npd4') tax = price * 0.04;
   else if (taxMode === 'npd6') tax = price * 0.06;
 
@@ -224,4 +256,82 @@ export function findPriceForMargin(baseInput, targetMarginPct = 25) {
 
 export function findPriceForProfit(baseInput, targetProfitRub = 400) {
   return solvePriceForTarget(baseInput, (res) => res.netProfit >= targetProfitRub);
+}
+
+/**
+ * Сравнение налоговых режимов селлера на месячном/годовом обороте.
+ */
+export function compareTaxRegimes({ monthlyRevenue = 450000, monthlyCogs = 160000, monthlyMpFees = 155000 }) {
+  const rev = Math.max(0, Number(monthlyRevenue) || 0);
+  const cogs = Math.max(0, Number(monthlyCogs) || 0);
+  const mp = Math.max(0, Number(monthlyMpFees) || 0);
+  const preTax = rev - cogs - mp;
+  const ipFixedMonthly = Math.round(57390 / 12); // Фиксированные взносы ИП 2026 (~57 390 ₽/год)
+
+  const calc = (id, name, note, taxFn, allowsResale = true, maxAnnualRev = Infinity) => {
+    const rawTax = Math.max(0, Math.round(taxFn()));
+    const net = Math.round(preTax - rawTax);
+    const effRate = rev > 0 ? Number(((rawTax / rev) * 100).toFixed(1)) : 0;
+    const eligible = rev * 12 <= maxAnnualRev;
+    return { id, name, note, tax: rawTax, netProfit: net, effRate, allowsResale, eligible };
+  };
+
+  // На УСН 6% ИП без сотрудников уменьшает налог вплоть до 100% на фиксированные взносы + 1% свыше 300 тыс./год
+  const extra1PctMonthly = Math.max(0, Math.round((Math.max(0, rev * 12 - 300000) * 0.01) / 12));
+  const ipContribMonthly = ipFixedMonthly + extra1PctMonthly;
+
+  return [
+    calc(
+      'usn6',
+      'ИП · УСН «Доходы» 6%',
+      'Налог со всей суммы продаж покупателям (уменьшается на взносы ИП)',
+      () => Math.max(0, rev * 0.06 - ipContribMonthly) + ipContribMonthly,
+      true,
+      60_000_000
+    ),
+    calc(
+      'usn15',
+      'ИП · УСН «Доходы − Расходы» 15%',
+      'Нужны закрывающие документы на закупку (минимум 1% с оборота)',
+      () => {
+        const profitAfterContrib = Math.max(0, preTax - ipContribMonthly);
+        return Math.max(rev * 0.01, profitAfterContrib * 0.15) + ipContribMonthly;
+      },
+      true,
+      60_000_000
+    ),
+    calc(
+      'usn6_nds5',
+      'ИП · УСН 6% + НДС 5%',
+      'При обороте свыше 60 млн ₽/год (без вычета входящего НДС)',
+      () => {
+        const nds = (rev * 5) / 105;
+        const base = rev - nds;
+        return nds + Math.max(0, base * 0.06 - ipContribMonthly) + ipContribMonthly;
+      },
+      true,
+      250_000_000
+    ),
+    calc(
+      'usn15_nds5',
+      'ИП · УСН 15% + НДС 5%',
+      'При обороте свыше 60 млн ₽/год и подтверждённых расходах',
+      () => {
+        const nds = (rev * 5) / 105;
+        const base = rev - nds;
+        const profitAfterContrib = Math.max(0, preTax - nds - ipContribMonthly);
+        return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContribMonthly;
+      },
+      true,
+      250_000_000
+    ),
+    calc(
+      'npd4',
+      'Самозанятый · НПД 4%',
+      'Только товары собственного производства! Лимит до 2,4 млн ₽/год',
+      () => rev * 0.04,
+      false,
+      2_400_000
+    ),
+  ];
 }

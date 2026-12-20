@@ -6,7 +6,14 @@
  * - Таблица ассортимента (localStorage) + экспорт Excel (.xls с формулами) / PDF / Telegram
  */
 import { CATEGORIES, getCategoryBySlug } from './categories.js';
-import { calculateUnitEconomics, findPriceForMargin } from './calc-engine.js';
+import {
+  calculateUnitEconomics,
+  findPriceForMargin,
+  WAREHOUSES,
+  calcVolumeLiters,
+  estimateLogistics,
+  compareTaxRegimes,
+} from './calc-engine.js';
 
 const BOOT = window.__MM_BOOT__ || {};
 const ASSORTMENT_KEY = 'marzha_market_assortment_v1';
@@ -128,6 +135,8 @@ function initCalculatorMode(pageInit) {
     drrPct: 10,
     defectPct: 2,
     taxMode: 'usn6',
+    sppPct: 0,
+    warehousePreset: pageInit.marketplace === 'ozon' ? 'ozon-il-norm' : 'wb-base',
     customDelivery: '',
     customReturn: '',
   };
@@ -181,6 +190,8 @@ function initCalculatorMode(pageInit) {
     set('mmDrr', state.drrPct);
     set('mmDefect', state.defectPct);
     set('mmTax', state.taxMode);
+    set('mmSpp', state.sppPct || '');
+    set('mmWarehousePreset', state.warehousePreset || 'custom');
     set('mmCustomDelivery', state.customDelivery);
     set('mmCustomReturn', state.customReturn);
 
@@ -239,10 +250,19 @@ function initCalculatorMode(pageInit) {
       .join('');
 
     const rows = [
+      ...(res.sppPct > 0
+        ? [
+            [
+              `Цена для покупателя на витрине (СПП ${res.sppPct}%)`,
+              `<strong>${fmtRub(res.buyerPriceWithSpp)}</strong>`,
+              `Ваша цена селлера: ${fmtRub(res.price)} (скидку СПП финансирует площадка)`,
+            ],
+          ]
+        : []),
       ['Закупка + упаковка / ФФ', `${fmtRub(res.cost + res.pack)}`, `Закупка ${fmtRub(res.cost)} + упаковка ${fmtRub(res.pack)}`],
       [`Комиссия ${res.marketplace === 'ozon' ? 'Ozon' : 'Wildberries'} (${state.commissionPct}%)`, fmtRub(res.commission), ''],
       [
-        `Логистика с учётом выкупа ${state.buyoutPct}%`,
+        `Логистика с учётом выкупа ${state.buyoutPct}% (×${Number(state.warehouseCoef || 1).toFixed(2)})`,
         fmtRub(res.effectiveLogistics),
         `Объём ${res.volumeLiters} л · до клиента ${fmtRub(res.deliveryToClient)} · переплата за возвраты +${fmtRub(res.returnOverhead)}`,
       ],
@@ -308,6 +328,11 @@ function initCalculatorMode(pageInit) {
   document.querySelectorAll('[data-set-mp]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.marketplace = btn.dataset.setMp;
+      const curWh = WAREHOUSES.find((w) => w.id === state.warehousePreset);
+      if (curWh && curWh.mp !== state.marketplace) {
+        state.warehousePreset = state.marketplace === 'ozon' ? 'ozon-il-norm' : 'wb-base';
+        state.warehouseCoef = 1.0;
+      }
       applyCategoryDefaults(state.categorySlug, true);
       render();
     });
@@ -340,9 +365,33 @@ function initCalculatorMode(pageInit) {
   for (const [id, key] of numBindings) {
     document.getElementById(id)?.addEventListener('input', (e) => {
       state[key] = Number(e.target.value) || 0;
+      if (id === 'mmCoef') {
+        state.warehousePreset = 'custom';
+        const presetEl = document.getElementById('mmWarehousePreset');
+        if (presetEl) presetEl.value = 'custom';
+      }
       render();
     });
   }
+  document.getElementById('mmWarehousePreset')?.addEventListener('change', (e) => {
+    const val = e.target.value;
+    state.warehousePreset = val;
+    const found = WAREHOUSES.find((w) => w.id === val);
+    if (found) {
+      state.warehouseCoef = found.coef;
+      const coefEl = document.getElementById('mmCoef');
+      if (coefEl) coefEl.value = found.coef;
+      if (found.mp !== state.marketplace && document.querySelector(`[data-set-mp="${found.mp}"]`)) {
+        state.marketplace = found.mp;
+        applyCategoryDefaults(state.categorySlug, true);
+      }
+    }
+    render();
+  });
+  document.getElementById('mmSpp')?.addEventListener('input', (e) => {
+    state.sppPct = Math.max(0, Math.min(50, Number(e.target.value) || 0));
+    render();
+  });
   document.getElementById('mmSkuName')?.addEventListener('input', (e) => {
     state.skuName = e.target.value;
   });
@@ -593,8 +642,148 @@ function initCommon() {
   }
 }
 
+// ===== 4. КАЛЬКУЛЯТОР СКЛАДОВ И ИНДЕКСА ЛОКАЛИЗАЦИИ =====
+function initWarehousesMode() {
+  const body = document.getElementById('whTableBody');
+  if (!body) return;
+
+  function renderWh() {
+    const l = Math.max(1, Number(document.getElementById('whL').value) || 28);
+    const w = Math.max(1, Number(document.getElementById('whW').value) || 18);
+    const h = Math.max(1, Number(document.getElementById('whH').value) || 10);
+    const price = Math.max(10, Number(document.getElementById('whPrice').value) || 1590);
+    const buyout = Math.max(10, Math.min(100, Number(document.getElementById('whBuyout').value) || 80));
+    const qty = Math.max(1, Number(document.getElementById('whQty').value) || 100);
+
+    const vol = calcVolumeLiters(l, w, h);
+    const p = buyout / 100;
+    const sumEl = document.getElementById('whVolumeSummary');
+    if (sumEl) {
+      sumEl.innerHTML = `Объём коробки: <strong>${vol} л</strong> (${l}×${w}×${h} см) · Выкуп: <strong>${buyout}%</strong>`;
+    }
+
+    const koledino = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: vol, price, warehouseCoef: 1.85 });
+    const koledinoEff = (koledino.delivery + (1 - p) * koledino.returnCost) / p;
+
+    body.innerHTML = WAREHOUSES.map((wh) => {
+      const est = estimateLogistics({ marketplace: wh.mp, scheme: 'fbo', volumeLiters: vol, price, warehouseCoef: wh.coef });
+      const eff = Math.round((est.delivery + (1 - p) * est.returnCost) / p);
+      const stor = Math.round(est.storagePerDay * 25);
+      const diffBatch = Math.round((koledinoEff - eff) * qty);
+      const diffStr =
+        wh.id === 'wb-koledino'
+          ? 'база Коледино'
+          : diffBatch > 0
+          ? `+${fmtRub(diffBatch)} экономии`
+          : `${fmtRub(diffBatch)}`;
+      return `<tr>
+        <td><strong>${wh.name}</strong><div class="small muted">${wh.note}</div></td>
+        <td class="num">×${wh.coef.toFixed(2)}</td>
+        <td class="num">${fmtRub(est.delivery)}</td>
+        <td class="num"><strong>${fmtRub(eff)}</strong></td>
+        <td class="num">${fmtRub(stor)}</td>
+        <td class="num" style="color:${diffBatch > 0 ? '#059669' : diffBatch < 0 ? '#dc2626' : '#52607a'};font-weight:600;">${diffStr}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  ['whL', 'whW', 'whH', 'whPrice', 'whBuyout', 'whQty'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderWh);
+  });
+  renderWh();
+}
+
+// ===== 5. КАЛЬКУЛЯТОР НАЛОГОВ СЕЛЛЕРА 2026 =====
+function initTaxesMode() {
+  const body = document.getElementById('txTableBody');
+  if (!body) return;
+
+  function renderTx() {
+    const monthlyRevenue = Math.max(0, Number(document.getElementById('txRev').value) || 0);
+    const monthlyCogs = Math.max(0, Number(document.getElementById('txCogs').value) || 0);
+    const monthlyMpFees = Math.max(0, Number(document.getElementById('txMp').value) || 0);
+
+    const list = compareTaxRegimes({ monthlyRevenue, monthlyCogs, monthlyMpFees });
+    const ipEligible = list.filter((t) => t.allowsResale && t.eligible).sort((a, b) => b.netProfit - a.netProfit);
+    const winner = ipEligible[0];
+    const runnerUp = ipEligible[1];
+    const banner = document.getElementById('txWinnerBanner');
+    if (banner && winner && runnerUp) {
+      const saveMonth = Math.max(0, winner.netProfit - runnerUp.netProfit);
+      banner.textContent =
+        saveMonth > 0
+          ? `🏆 Для ИП выгоднее всего «${winner.name}»: экономия +${fmtRub(saveMonth)}/мес (+${fmtRub(saveMonth * 12)} в год) по сравнению с «${runnerUp.name}»`
+          : `Оптимальный режим для ИП: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+    }
+
+    body.innerHTML = list
+      .map((t) => {
+        const isBest = winner && t.id === winner.id;
+        const warn = !t.eligible ? ' · превышен лимит выручки!' : '';
+        return `<tr style="${isBest ? 'background:#ecfdf5;' : !t.eligible ? 'opacity:0.55;' : ''}">
+          <td><strong>${isBest ? '🏆 ' : ''}${t.name}</strong><div class="small muted">${t.note}${warn}</div></td>
+          <td class="num">${fmtRub(t.tax)}</td>
+          <td class="num">${t.effRate}%</td>
+          <td class="num"><strong style="color:${t.netProfit >= 0 ? '#059669' : '#dc2626'}">${fmtRub(t.netProfit)}</strong></td>
+          <td class="num">${fmtRub(t.netProfit * 12)}</td>
+        </tr>`;
+      })
+      .join('');
+  }
+
+  ['txRev', 'txCogs', 'txMp'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderTx);
+  });
+  renderTx();
+}
+
+// ===== 6. САМОЗАНЯТЫЙ ИЛИ ИП НА МП =====
+function initIpVsNpdMode() {
+  const verdict = document.getElementById('ipVerdictBox');
+  if (!verdict) return;
+
+  function renderIp() {
+    const origin = document.getElementById('ipOrigin').value;
+    const rev = Math.max(10000, Number(document.getElementById('ipMonthlyRev').value) || 300000);
+    const expPct = Math.max(10, Math.min(95, Number(document.getElementById('ipExpensesPct').value) || 70));
+    const totalExp = Math.round(rev * (expPct / 100));
+    const list = compareTaxRegimes({ monthlyRevenue: rev, monthlyCogs: Math.round(totalExp * 0.5), monthlyMpFees: Math.round(totalExp * 0.5) });
+    const usn6 = list.find((t) => t.id === 'usn6');
+    const usn15 = list.find((t) => t.id === 'usn15');
+    const npd = list.find((t) => t.id === 'npd4');
+
+    if (origin === 'resale') {
+      verdict.textContent =
+        '⚠️ Для перепродажи закупленных товаров самозанятость (НПД) запрещена законом 422-ФЗ — нужен статус ИП (регистрируется онлайн через банк за 0 ₽ без госпошлины).';
+    } else if (origin === 'marked') {
+      verdict.textContent =
+        '⚠️ Товары с маркировкой «Честный ЗНАК» (одежда, обувь, текстиль, парфюм, БАДы) самозанятым продавать нельзя — требуется ИП.';
+    } else if (rev * 12 > 2_400_000) {
+      verdict.textContent =
+        `⚠️ Годовой оборот ${fmtRub(rev * 12)} превышает лимит самозанятого (2,4 млн ₽/год) — сразу открывайте ИП на УСН, чтобы не потерять карточку товара при смене юрлица.`;
+    } else {
+      verdict.textContent =
+        `✅ Вы можете стартовать как самозанятый (товар своего производства без маркировки ЧЗ, оборот ${fmtRub(rev * 12)}/год в пределах 2,4 млн ₽), но при масштабировании карточку нельзя перенести с физлица на ИП — многие сразу открывают ИП за 0 ₽.`;
+    }
+
+    const bestIp = usn15 && usn6 && usn15.netProfit > usn6.netProfit ? usn15 : usn6;
+    const summaryEl = document.getElementById('ipMathSummary');
+    if (summaryEl && bestIp && npd) {
+      summaryEl.innerHTML = `<div class="small muted">На вашем обороте <strong>${fmtRub(rev)}/мес</strong> при расходах ${expPct}%: налог + взносы ИП на <strong>${bestIp.name}</strong> составят <strong>${fmtRub(bestIp.tax)}/мес</strong> (чистыми <strong>${fmtRub(bestIp.netProfit)}/мес</strong>), на НПД 4% — <strong>${fmtRub(npd.tax)}/мес</strong>.</div>`;
+    }
+  }
+
+  ['ipOrigin', 'ipMonthlyRev', 'ipExpensesPct'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderIp);
+  });
+  renderIp();
+}
+
 initCommon();
 const mode = BOOT.pageInit?.mode;
 if (mode === 'calculator') initCalculatorMode(BOOT.pageInit);
 else if (mode === 'compare') initCompareMode();
 else if (mode === 'price-finder') initPriceFinderMode();
+else if (mode === 'warehouses') initWarehousesMode();
+else if (mode === 'taxes') initTaxesMode();
+else if (mode === 'ip-vs-npd') initIpVsNpdMode();

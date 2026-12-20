@@ -11,6 +11,8 @@ import {
   calculateUnitEconomics,
   findPriceForMargin,
   calcVolumeLiters,
+  WAREHOUSES,
+  compareTaxRegimes,
 } from '../src/lib/calc-engine.js';
 import { CATEGORIES } from '../src/data/categories.js';
 
@@ -68,7 +70,14 @@ const check25 = calculateUnitEconomics({
   taxMode: 'usn6',
 });
 assert.ok(check25.marginPct >= 24.8 && check25.marginPct <= 26, `Expected ~25% margin, got ${check25.marginPct}`);
-console.log(`✓ Unit economics math & solver: OK (WB clothes profit=${Math.round(wbClothes.netProfit)}₽, Ozon 25% price=${price25}₽)`);
+
+// Проверка складов, СПП и сравнения налогов
+assert.ok(WAREHOUSES.length >= 12, 'Expected warehouse presets');
+const withSpp = calculateUnitEconomics({ ...wbClothes, price: 2000, sppPct: 20 });
+assert.equal(withSpp.buyerPriceWithSpp, 1600);
+const taxCmp = compareTaxRegimes({ monthlyRevenue: 500000, monthlyCogs: 200000, monthlyMpFees: 170000 });
+assert.equal(taxCmp.length, 5);
+console.log(`✓ Unit economics math, SPP, warehouses & tax solver: OK (WB clothes profit=${Math.round(wbClothes.netProfit)}₽, Ozon 25% price=${price25}₽)`);
 
 // 2. Сборка статики и проверка всех файлов
 execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build.js')], { stdio: 'inherit' });
@@ -79,6 +88,9 @@ const requiredFiles = [
   'ozon/index.html',
   'compare/index.html',
   'price-finder/index.html',
+  'warehouses/index.html',
+  'taxes/index.html',
+  'ip-vs-samozanyatyy/index.html',
   'categories/index.html',
   'privacy/index.html',
   'sitemap.xml',
@@ -105,6 +117,13 @@ for (const cat of CATEGORIES) {
 }
 
 const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
-assert.ok(sitemap.includes('/wb/') && sitemap.includes('/ozon/') && sitemap.includes('/categories/odezhda/'));
-console.log(`✓ Static SEO build (${CATEGORIES.length} categories + 6 core pages): OK`);
+assert.ok(
+  sitemap.includes('/wb/') &&
+    sitemap.includes('/ozon/') &&
+    sitemap.includes('/warehouses/') &&
+    sitemap.includes('/taxes/') &&
+    sitemap.includes('/ip-vs-samozanyatyy/') &&
+    sitemap.includes('/categories/odezhda/')
+);
+console.log(`✓ Static SEO build (${CATEGORIES.length} categories + 9 core pages): OK`);
 console.log('\n✅ ВСЕ ПРОВЕРКИ МАРЖАМАРКЕТ ПРОЙДЕНЫ УСПЕШНО!\n');
