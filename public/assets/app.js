@@ -9,6 +9,7 @@ import { CATEGORIES, getCategoryBySlug } from './categories.js';
 import {
   calculateUnitEconomics,
   findPriceForMargin,
+  solveMarginTarget,
   WAREHOUSES,
   calcVolumeLiters,
   estimateLogistics,
@@ -19,6 +20,7 @@ const BOOT = window.__MM_BOOT__ || {};
 const ASSORTMENT_KEY = 'marzha_market_assortment_v1';
 
 function fmtRub(n) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return 'Недостижимо';
   return `${Math.round(Number(n) || 0).toLocaleString('ru-RU')} ₽`;
 }
 function fmtPct(n) {
@@ -212,7 +214,8 @@ function initCalculatorMode(pageInit) {
   function render() {
     const res = calculateUnitEconomics(state);
     lastResult = res;
-    lastPrice25 = findPriceForMargin(state, 25);
+    const solved25 = solveMarginTarget(state, 25);
+    lastPrice25 = solved25.price;
 
     const profitBox = document.getElementById('kpiProfitBox');
     profitBox.classList.remove('is-good', 'is-warn', 'is-bad');
@@ -224,7 +227,15 @@ function initCalculatorMode(pageInit) {
     document.getElementById('resMargin').textContent = fmtPct(res.marginPct);
     document.getElementById('resRoi').textContent = fmtPct(res.roiPct);
     document.getElementById('resBreakEven').textContent = fmtRub(res.breakEvenPrice);
-    document.getElementById('resPrice25').textContent = fmtRub(lastPrice25);
+    const price25El = document.getElementById('resPrice25');
+    const apply25Btn = document.getElementById('applyPrice25Btn');
+    if (solved25.reachable && lastPrice25 !== null) {
+      price25El.textContent = fmtRub(lastPrice25);
+      if (apply25Btn) apply25Btn.hidden = false;
+    } else {
+      price25El.textContent = `недостижима (потолок ${fmtPct(solved25.maxMarginPct)})`;
+      if (apply25Btn) apply25Btn.hidden = true;
+    }
 
     document.getElementById('resQtyLabel').textContent = String(res.qty);
     document.getElementById('resBatchInv').textContent = fmtRub(res.batchInvestment);
@@ -409,6 +420,7 @@ function initCalculatorMode(pageInit) {
   });
 
   document.getElementById('applyPrice25Btn')?.addEventListener('click', () => {
+    if (lastPrice25 === null) return;
     state.price = lastPrice25;
     document.getElementById('mmPrice').value = lastPrice25;
     render();
@@ -552,7 +564,8 @@ function initPriceFinderMode() {
   function renderPf() {
     const mp = document.getElementById('pfMp').value;
     const cat = getCategoryBySlug(catSel.value) || CATEGORIES[0];
-    const targetMargin = Math.max(1, Math.min(70, Number(document.getElementById('pfTargetMargin').value) || 25));
+    const rawTarget = Number(document.getElementById('pfTargetMargin').value);
+    const targetMargin = Math.max(1, Math.min(95, Number.isFinite(rawTarget) && rawTarget > 0 ? rawTarget : 25));
     const discountShow = Math.max(0, Math.min(85, Number(document.getElementById('pfDiscountShow').value) || 45));
 
     const baseInput = {
@@ -569,7 +582,32 @@ function initPriceFinderMode() {
       taxMode: document.getElementById('pfTax').value || 'usn6',
     };
 
-    const recPrice = findPriceForMargin(baseInput, targetMargin);
+    const solved = solveMarginTarget(baseInput, targetMargin);
+    const breakEvenProbe = calculateUnitEconomics({ ...baseInput, price: 1000 });
+
+    if (!solved.reachable || solved.price === null) {
+      const pctDeductions = Math.max(0, 100 - solved.maxMarginPct).toFixed(1);
+      const safeHint = Math.max(1, Math.floor(solved.maxMarginPct - 1));
+      document.getElementById('pfOutputGrid').innerHTML = `
+        <div class="card pad" style="border-top:4px solid #dc2626;">
+          <span class="small muted">Точка безубыточности (0 ₽)</span>
+          <div class="kpi-val mt-6" style="color:#dc2626;">${fmtRub(breakEvenProbe.breakEvenPrice)}</div>
+          <p class="small muted mt-6">${
+            breakEvenProbe.breakEvenPrice === null
+              ? 'Даже точка 0 ₽ недостижима: % комиссии, рекламы и налога превышают 100% цены.'
+              : 'Ниже этой цены вы работаете в минус. Не опускайтесь ниже даже в распродажах.'
+          }</p>
+        </div>
+        <div class="card pad" style="border-top:4px solid #d97706;grid-column:span 2;background:#fffbeb;">
+          <span class="small muted">Цель недостижима</span>
+          <div class="kpi-val mt-6" style="color:#b45309;font-size:1.25rem;">Маржа ${targetMargin}% математически недостижима</div>
+          <p class="small muted mt-6">Процентные удержания от цены (комиссия площадки + эквайринг + реклама ДРР + налог) уже забирают <strong>${pctDeductions}%</strong> от любой цены продажи, поэтому теоретический потолок маржинальности составляет <strong>${fmtPct(solved.maxMarginPct)}</strong>. Снизьте ДРР рекламы или укажите желаемую маржу до <strong>${safeHint}%</strong>.</p>
+        </div>
+      `;
+      return;
+    }
+
+    const recPrice = solved.price;
     const res = calculateUnitEconomics({ ...baseInput, price: recPrice });
     const crossedOutPrice = discountShow > 0 ? Math.ceil(recPrice / (1 - discountShow / 100) / 10) * 10 : recPrice;
 
@@ -582,7 +620,7 @@ function initPriceFinderMode() {
       <div class="card pad" style="border-top:4px solid #059669;">
         <span class="small muted">Рекомендуемая цена продажи (маржа ${targetMargin}%)</span>
         <div class="kpi-val mt-6" style="color:#059669;">${fmtRub(recPrice)}</div>
-        <p class="small muted mt-6">Чистая прибыль: <strong>${fmtRub(res.netProfit)} / шт.</strong> · ROI: <strong>${fmtPct(res.roiPct)}</strong>.</p>
+        <p class="small muted mt-6">Фактическая маржа: <strong>${fmtPct(res.marginPct)}</strong> · Прибыль: <strong>${fmtRub(res.netProfit)} / шт.</strong> · ROI: <strong>${fmtPct(res.roiPct)}</strong>.</p>
       </div>
       <div class="card pad" style="border-top:4px solid #4f46e5;">
         <span class="small muted">«Перечёркнутая» цена до скидки ${discountShow}%</span>

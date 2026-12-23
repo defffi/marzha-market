@@ -339,7 +339,7 @@ writePage(
             <div class="form-row-2 mt-10">
               <div class="field">
                 <label class="label" for="pfTargetMargin">Желаемая маржинальность, %</label>
-                <input type="number" id="pfTargetMargin" class="input" value="25" min="1" max="70">
+                <input type="number" id="pfTargetMargin" class="input" value="25" min="1" max="95">
               </div>
               <div class="field">
                 <label class="label" for="pfDiscountShow">Витринная скидка на карточке, %</label>
@@ -739,7 +739,7 @@ writePage(
                 <tbody>
                   <tr><td><strong>Перепродажа готовых товаров</strong></td><td style="color:#dc2626;font-weight:600;">Запрещено законом</td><td style="color:#059669;font-weight:600;">Разрешено без ограничений</td></tr>
                   <tr><td><strong>Маркировка «Честный ЗНАК»</strong> (одежда, обувь, текстиль, БАДы)</td><td style="color:#dc2626;font-weight:600;">Недоступно</td><td style="color:#059669;font-weight:600;">Полный доступ</td></tr>
-                  <tr><td><strong>Лимит выручки в год</strong></td><td>До 2,4 млн ₽ (~200 тыс./мес)</td><td>До 60 млн ₽ без НДС (до 450 млн ₽ с НДС)</td></tr>
+                  <tr><td><strong>Лимит выручки в год (2026)</strong></td><td>До 2,4 млн ₽ (~200 тыс./мес)</td><td>До 20 млн ₽ без НДС (20–272,5 млн ₽ с НДС 5%, до 490,5 млн ₽ с НДС 7%)</td></tr>
                   <tr><td><strong>Наем сотрудников / фулфилмент по договору</strong></td><td>Нельзя нанимать в штат</td><td>Можно</td></tr>
                   <tr><td><strong>Стоимость регистрации онлайн через банк</strong></td><td>0 ₽</td><td><strong>0 ₽</strong> (без госпошлины 800 ₽ и без поездок в ФНС)</td></tr>
                 </tbody>

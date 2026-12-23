@@ -185,8 +185,19 @@ export function calculateUnitEconomics(input) {
 
 export function solvePriceForTarget(baseInput, predicate) {
   let lo = 10;
-  let hi = Math.max(50000, (Number(baseInput.cost) || 500) * 30);
-  for (let i = 0; i < 36; i++) {
+  let hi = Math.max(50_000, (Number(baseInput.cost) || 500) * 30);
+  const hardCap = Math.max(5_000_000, (Number(baseInput.cost) || 500) * 1000);
+
+  while (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: hi })) && hi < hardCap) {
+    lo = hi;
+    hi = Math.min(hardCap, hi * 2);
+  }
+
+  if (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: hi }))) {
+    return null;
+  }
+
+  for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
     const res = calculateUnitEconomicsWithoutSolver({ ...baseInput, price: mid });
     if (predicate(res)) {
@@ -195,7 +206,38 @@ export function solvePriceForTarget(baseInput, predicate) {
       lo = mid;
     }
   }
-  return Math.ceil(hi);
+  const solved = Math.ceil(hi);
+  return predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: solved })) ? solved : null;
+}
+
+export function getMaxAchievableMargin(baseInput) {
+  const probePrice = Math.max(50_000_000, (Number(baseInput.cost) || 500) * 50_000);
+  const asym = calculateUnitEconomicsWithoutSolver({ ...baseInput, price: probePrice });
+  return Number(Math.min(99.9, asym.marginPct).toFixed(1));
+}
+
+export function solveMarginTarget(baseInput, targetMarginPct = 25) {
+  const maxMarginPct = getMaxAchievableMargin(baseInput);
+  if (targetMarginPct >= maxMarginPct - 0.05) {
+    return { reachable: false, price: null, maxMarginPct, actualMarginPct: null };
+  }
+  const price = solvePriceForTarget(
+    baseInput,
+    (res) => res.marginPct >= targetMarginPct && res.netProfit > 0
+  );
+  if (price === null) {
+    return { reachable: false, price: null, maxMarginPct, actualMarginPct: null };
+  }
+  const check = calculateUnitEconomicsWithoutSolver({ ...baseInput, price });
+  if (check.marginPct < targetMarginPct - 0.05) {
+    return { reachable: false, price: null, maxMarginPct, actualMarginPct: null };
+  }
+  return {
+    reachable: true,
+    price,
+    maxMarginPct,
+    actualMarginPct: Number(check.marginPct.toFixed(1)),
+  };
 }
 
 function calculateUnitEconomicsWithoutSolver(input) {
@@ -251,7 +293,7 @@ function calculateUnitEconomicsWithoutSolver(input) {
 }
 
 export function findPriceForMargin(baseInput, targetMarginPct = 25) {
-  return solvePriceForTarget(baseInput, (res) => res.marginPct >= targetMarginPct && res.netProfit > 0);
+  return solveMarginTarget(baseInput, targetMarginPct).price;
 }
 
 export function findPriceForProfit(baseInput, targetProfitRub = 400) {
@@ -283,39 +325,39 @@ export function compareTaxRegimes({ monthlyRevenue = 450000, monthlyCogs = 16000
   return [
     calc(
       'usn6',
-      'ИП · УСН «Доходы» 6%',
-      'Налог со всей суммы продаж покупателям (уменьшается на взносы ИП)',
+      'ИП · УСН «Доходы» 6% (без НДС)',
+      'До 20 млн ₽/год в 2026 г. — без НДС; налог с полной реализации уменьшается на взносы ИП',
       () => Math.max(0, rev * 0.06 - ipContribMonthly) + ipContribMonthly,
       true,
-      60_000_000
+      20_000_000
     ),
     calc(
       'usn15',
-      'ИП · УСН «Доходы − Расходы» 15%',
-      'Нужны закрывающие документы на закупку (минимум 1% с оборота)',
+      'ИП · УСН «Доходы − Расходы» 15% (без НДС)',
+      'До 20 млн ₽/год в 2026 г. — без НДС; нужны документы на закупку (минимум 1% с оборота)',
       () => {
         const profitAfterContrib = Math.max(0, preTax - ipContribMonthly);
         return Math.max(rev * 0.01, profitAfterContrib * 0.15) + ipContribMonthly;
       },
       true,
-      60_000_000
+      20_000_000
     ),
     calc(
       'usn6_nds5',
       'ИП · УСН 6% + НДС 5%',
-      'При обороте свыше 60 млн ₽/год (без вычета входящего НДС)',
+      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. (без вычета входящего НДС)',
       () => {
         const nds = (rev * 5) / 105;
         const base = rev - nds;
         return nds + Math.max(0, base * 0.06 - ipContribMonthly) + ipContribMonthly;
       },
       true,
-      250_000_000
+      272_500_000
     ),
     calc(
       'usn15_nds5',
       'ИП · УСН 15% + НДС 5%',
-      'При обороте свыше 60 млн ₽/год и подтверждённых расходах',
+      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. и подтверждённых расходах',
       () => {
         const nds = (rev * 5) / 105;
         const base = rev - nds;
@@ -323,7 +365,7 @@ export function compareTaxRegimes({ monthlyRevenue = 450000, monthlyCogs = 16000
         return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContribMonthly;
       },
       true,
-      250_000_000
+      272_500_000
     ),
     calc(
       'npd4',

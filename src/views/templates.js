@@ -12,6 +12,7 @@ export function esc(str = '') {
 }
 
 export function fmtRub(n) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return 'Недостижимо';
   return `${Math.round(Number(n) || 0).toLocaleString('ru-RU')} ₽`;
 }
 
@@ -457,21 +458,31 @@ export function renderCalculatorWidget({
 }
 
 export function renderCategorySeoExtras(cat) {
-  const wbSample = calculateUnitEconomics({
-    marketplace: 'wb',
+  const baseSample = {
     scheme: 'fbo',
-    ...cat.defaults,
-    commissionPct: cat.wbCommFbo,
+    price: cat.defaults.price,
+    cost: cat.defaults.cost,
+    pack: cat.defaults.pack,
+    l: cat.defaults.l,
+    w: cat.defaults.w,
+    h: cat.defaults.h,
+    drrPct: cat.defaults.drr,
+    storageDays: cat.defaults.days,
+    acquiringPct: 1.5,
+    defectPct: 2,
+    warehouseCoef: 1,
     buyoutPct: cat.buyoutPct,
     taxMode: 'usn6',
+  };
+  const wbSample = calculateUnitEconomics({
+    ...baseSample,
+    marketplace: 'wb',
+    commissionPct: cat.wbCommFbo,
   });
   const ozonSample = calculateUnitEconomics({
+    ...baseSample,
     marketplace: 'ozon',
-    scheme: 'fbo',
-    ...cat.defaults,
     commissionPct: cat.ozonCommFbo,
-    buyoutPct: cat.buyoutPct,
-    taxMode: 'usn6',
   });
 
   const others = CATEGORIES.filter((c) => c.slug !== cat.slug).slice(0, 6);

@@ -10,11 +10,13 @@ import { execFileSync } from 'node:child_process';
 import {
   calculateUnitEconomics,
   findPriceForMargin,
+  solveMarginTarget,
   calcVolumeLiters,
   WAREHOUSES,
   compareTaxRegimes,
 } from '../src/lib/calc-engine.js';
 import { CATEGORIES } from '../src/data/categories.js';
+import { fmtRub } from '../src/views/templates.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -77,7 +79,56 @@ const withSpp = calculateUnitEconomics({ ...wbClothes, price: 2000, sppPct: 20 }
 assert.equal(withSpp.buyerPriceWithSpp, 1600);
 const taxCmp = compareTaxRegimes({ monthlyRevenue: 500000, monthlyCogs: 200000, monthlyMpFees: 170000 });
 assert.equal(taxCmp.length, 5);
-console.log(`✓ Unit economics math, SPP, warehouses & tax solver: OK (WB clothes profit=${Math.round(wbClothes.netProfit)}₽, Ozon 25% price=${price25}₽)`);
+
+// Регрессия #2: недостижимая маржа (70% при удержаниях ~46%) должна возвращать null / reachable=false, а НЕ 50 000 ₽
+const unreachable70 = solveMarginTarget({
+  marketplace: 'wb',
+  scheme: 'fbo',
+  cost: 500,
+  pack: 70,
+  commissionPct: 24.5,
+  buyoutPct: 85,
+  drrPct: 14,
+  taxMode: 'usn6',
+}, 70);
+assert.equal(unreachable70.reachable, false, '70% margin must be marked unreachable');
+assert.equal(unreachable70.price, null, 'Unreachable target must return null price');
+assert.ok(unreachable70.maxMarginPct > 50 && unreachable70.maxMarginPct < 56, `Unexpected maxMarginPct: ${unreachable70.maxMarginPct}`);
+assert.equal(findPriceForMargin({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 24.5, drrPct: 14, taxMode: 'usn6' }, 70), null);
+
+// Недостижимая точка безубыточности (процентные расходы > 100%)
+const impossibleBe = calculateUnitEconomics({
+  marketplace: 'wb',
+  price: 1500,
+  cost: 400,
+  commissionPct: 30,
+  drrPct: 70,
+  taxMode: 'usn6',
+});
+assert.equal(impossibleBe.breakEvenPrice, null, 'Impossible break-even must return null');
+
+// Дорогой товар (цена > 50 000 ₽) должен корректно масштабироваться выше старого потолка 50 000 ₽
+const highTicketPrice = findPriceForMargin({
+  marketplace: 'wb',
+  scheme: 'fbo',
+  cost: 28000,
+  pack: 500,
+  commissionPct: 20,
+  buyoutPct: 85,
+  drrPct: 10,
+  taxMode: 'usn6',
+}, 25);
+assert.ok(highTicketPrice !== null && highTicketPrice > 65000, `Expected high-ticket price > 65000, got ${highTicketPrice}`);
+
+// Регрессия #3: порог освобождения от НДС на УСН в 2026 году — 20 млн ₽/год (а не 60 млн ₽)
+const under20m = compareTaxRegimes({ monthlyRevenue: 1_500_000, monthlyCogs: 600_000, monthlyMpFees: 500_000 }); // 18 млн/год
+assert.equal(under20m.find((t) => t.id === 'usn6').eligible, true);
+const over20m = compareTaxRegimes({ monthlyRevenue: 2_000_000, monthlyCogs: 800_000, monthlyMpFees: 700_000 }); // 24 млн/год
+assert.equal(over20m.find((t) => t.id === 'usn6').eligible, false, '24M/yr must exceed 2026 20M VAT-free USN limit');
+assert.equal(over20m.find((t) => t.id === 'usn15').eligible, false, '24M/yr must exceed 2026 20M VAT-free USN15 limit');
+assert.equal(over20m.find((t) => t.id === 'usn6_nds5').eligible, true, '24M/yr must be eligible for USN + 5% VAT');
+
+console.log(`✓ Unit economics math, unreachable margin guard & 2026 tax limits: OK`);
 
 // 2. Сборка статики и проверка всех файлов
 execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'build.js')], { stdio: 'inherit' });
@@ -119,6 +170,36 @@ for (const cat of CATEGORIES) {
   const html = fs.readFileSync(p, 'utf8');
   assert.ok(html.includes(cat.shortName), `Category title missing in ${cat.slug}`);
   assert.ok(html.includes('FAQPage'), `FAQPage JSON-LD missing in ${cat.slug}`);
+
+  // Регрессия #1: SSR-таблица примера должна на 100% совпадать с интерактивным калькулятором (с учётом drr и days)
+  const sampleBase = {
+    scheme: 'fbo',
+    price: cat.defaults.price,
+    cost: cat.defaults.cost,
+    pack: cat.defaults.pack,
+    l: cat.defaults.l,
+    w: cat.defaults.w,
+    h: cat.defaults.h,
+    drrPct: cat.defaults.drr,
+    storageDays: cat.defaults.days,
+    acquiringPct: 1.5,
+    defectPct: 2,
+    warehouseCoef: 1,
+    buyoutPct: cat.buyoutPct,
+    taxMode: 'usn6',
+  };
+  const expWb = calculateUnitEconomics({ ...sampleBase, marketplace: 'wb', commissionPct: cat.wbCommFbo });
+  const expOz = calculateUnitEconomics({ ...sampleBase, marketplace: 'ozon', commissionPct: cat.ozonCommFbo });
+  assert.ok(
+    html.includes(fmtRub(expWb.netProfit)) && html.includes(fmtRub(expOz.netProfit)),
+    `SSR profit mismatch in ${cat.slug}: expected WB=${fmtRub(expWb.netProfit)}, Ozon=${fmtRub(expOz.netProfit)}`
+  );
+}
+
+for (const taxPage of ['taxes/index.html', 'ip-vs-samozanyatyy/index.html']) {
+  const txHtml = fs.readFileSync(path.join(DIST, taxPage), 'utf8');
+  assert.ok(txHtml.includes('20 млн'), `Missing 20M 2026 limit in ${taxPage}`);
+  assert.ok(!txHtml.includes('60 млн'), `Outdated 60M limit still present in ${taxPage}`);
 }
 
 const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
