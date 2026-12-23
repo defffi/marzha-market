@@ -78,7 +78,7 @@ export function renderLayout({
     { id: 'compare', href: hrefPath('compare/'), label: 'WB vs Ozon' },
     { id: 'warehouses', href: hrefPath('warehouses/'), label: 'Склады' },
     { id: 'taxes', href: hrefPath('taxes/'), label: 'Налоги 2026' },
-    { id: 'categories', href: hrefPath('categories/'), label: 'Категории (20)' },
+    { id: 'categories', href: hrefPath('categories/'), label: `Категории (${CATEGORIES.length})` },
   ];
 
   const clientBoot = {
@@ -172,7 +172,7 @@ export function renderLayout({
         <div class="footer__head">Полезно селлеру</div>
         <ul class="footer__list">
           <li><a href="${esc(siteConfig.sisterProject.url)}" target="_blank" rel="noopener">${esc(siteConfig.sisterProject.label)}</a></li>
-          <li><a href="${hrefPath('categories/')}">Все 20 категорий и комиссии</a></li>
+          <li><a href="${hrefPath('categories/')}">Все ${CATEGORIES.length} категорий и ниш</a></li>
           <li><a href="${hrefPath('privacy/')}">Конфиденциальность</a></li>
           <li><a href="mailto:${esc(siteConfig.contactEmail)}">${esc(siteConfig.contactEmail)}</a></li>
         </ul>

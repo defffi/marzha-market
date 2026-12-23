@@ -606,6 +606,17 @@ function initCommon() {
     if (menu) menu.hidden = !menu.hidden;
   });
 
+  const catSearch = document.getElementById('catSearchInput');
+  if (catSearch) {
+    catSearch.addEventListener('input', () => {
+      const q = catSearch.value.trim().toLowerCase();
+      document.querySelectorAll('#catCatalogBody tr[data-cat-search]').forEach((tr) => {
+        const hay = tr.getAttribute('data-cat-search') || '';
+        tr.hidden = Boolean(q && !hay.includes(q));
+      });
+    });
+  }
+
   const mId = Number(BOOT.metrikaId);
   if (mId > 0) {
     window.ym =

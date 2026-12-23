@@ -3,7 +3,9 @@
  * процентом выкупа, типовыми габаритами, примерами расчёта и FAQ для генерации SEO-страниц.
  */
 
-export const CATEGORIES = [
+import { EXTRA_CATEGORIES } from './categories-extra.js';
+
+export const BASE_CATEGORIES = [
   {
     slug: 'odezhda',
     name: 'Одежда (футболки, худи, платья)',
@@ -392,6 +394,8 @@ export const CATEGORIES = [
     ],
   },
 ];
+
+export const CATEGORIES = [...BASE_CATEGORIES, ...EXTRA_CATEGORIES];
 
 export function getCategoryBySlug(slug) {
   return CATEGORIES.find((c) => c.slug === slug) || null;

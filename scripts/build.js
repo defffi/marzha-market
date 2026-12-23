@@ -59,6 +59,10 @@ fs.copyFileSync(
   path.join(ROOT, 'src', 'data', 'categories.js'),
   path.join(DIST, 'assets', 'categories.js')
 );
+fs.copyFileSync(
+  path.join(ROOT, 'src', 'data', 'categories-extra.js'),
+  path.join(DIST, 'assets', 'categories-extra.js')
+);
 
 // Файл .nojekyll для GitHub Pages
 fs.writeFileSync(path.join(DIST, '.nojekyll'), '', 'utf8');
@@ -102,7 +106,7 @@ const homeExtras = `
           .join('')}
       </div>
       <div class="mt-16" style="display:flex;flex-wrap:wrap;gap:8px;">
-        <a href="${hrefPath('categories/')}" class="btn btn-outline">Все 20 категорий →</a>
+        <a href="${hrefPath('categories/')}" class="btn btn-outline">Все ${CATEGORIES.length} категорий и ниш →</a>
         <a href="${hrefPath('compare/')}" class="btn btn-outline">Сравнить WB vs Ozon →</a>
         <a href="${hrefPath('price-finder/')}" class="btn btn-outline">Подбор цены под маржу →</a>
         <a href="${hrefPath('warehouses/')}" class="btn btn-outline">Логистика по складам и ИЛ →</a>
@@ -355,34 +359,37 @@ writePage(
 );
 registerUrl('/price-finder/', '0.9');
 
-// 6. Каталог всех 20 категорий (/categories/)
+// 6. Каталог всех категорий и узких ниш (/categories/)
 writePage(
   'categories/index.html',
   renderLayout({
-    title: 'Комиссии и калькуляторы по 20 категориям Wildberries и Ozon',
+    title: `Комиссии и калькуляторы по ${CATEGORIES.length} категориям и товарам Wildberries и Ozon`,
     description:
-      'Справочник комиссий FBO/FBS, среднего процента выкупа и готовые онлайн-калькуляторы юнит-экономики по 20 популярным категориям WB и Ozon.',
+      `Справочник комиссий FBO/FBS, среднего процента выкупа и готовые онлайн-калькуляторы юнит-экономики по ${CATEGORIES.length} популярным категориям и товарам WB и Ozon.`,
     canonicalPath: '/categories/',
     activeNav: 'categories',
     bodyHtml: `
       <section class="section">
         <div class="container">
-          <h1>Комиссии и калькуляторы по 20 категориям WB и Ozon</h1>
-          <p class="muted mt-6">Выберите свою нишу, чтобы сразу открыть преднастроенный калькулятор с реальными комиссиями, процентом выкупа и советами.</p>
-          <div class="table-scroll card pad mt-20">
+          <h1>Комиссии и калькуляторы по ${CATEGORIES.length} товарам и категориям WB и Ozon</h1>
+          <p class="muted mt-6">Найдите свой товар или нишу — откроется преднастроенный калькулятор с реальными комиссиями, габаритами, процентом выкупа и советами.</p>
+          <div class="card pad mt-16 no-print">
+            <input type="search" id="catSearchInput" class="input" placeholder="Поиск товара или ниши (например: худи, кроссовки, свечи, чехлы, кофе, постельное...)">
+          </div>
+          <div class="table-scroll card pad mt-16">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Категория</th>
+                  <th>Категория / Товарная ниша</th>
                   <th class="num">Комиссия WB</th>
                   <th class="num">Комиссия Ozon</th>
                   <th class="num">Средний выкуп</th>
                   <th></th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody id="catCatalogBody">
                 ${CATEGORIES.map(
-                  (c) => `<tr>
+                  (c) => `<tr data-cat-search="${esc(`${c.name} ${c.shortName}`.toLowerCase())}">
                     <td><strong><a href="${hrefPath(`categories/${c.slug}/`)}">${esc(c.name)}</a></strong></td>
                     <td class="num">${c.wbCommFbo}%</td>
                     <td class="num">${c.ozonCommFbo}%</td>

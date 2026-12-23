@@ -101,12 +101,17 @@ const requiredFiles = [
   'assets/app.js',
   'assets/calc-engine.js',
   'assets/categories.js',
+  'assets/categories-extra.js',
 ];
 
 for (const rel of requiredFiles) {
   const full = path.join(DIST, rel);
   assert.ok(fs.existsSync(full), `Missing built file: ${rel}`);
 }
+
+const uniqueCatSlugs = new Set(CATEGORIES.map((c) => c.slug));
+assert.equal(uniqueCatSlugs.size, CATEGORIES.length, 'Duplicate category slugs detected!');
+assert.ok(CATEGORIES.length >= 50, `Expected >=50 categories, got ${CATEGORIES.length}`);
 
 for (const cat of CATEGORIES) {
   const p = path.join(DIST, 'categories', cat.slug, 'index.html');
