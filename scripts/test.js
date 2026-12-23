@@ -384,6 +384,9 @@ for (const taxPage of ['taxes/index.html', 'ip-vs-samozanyatyy/index.html']) {
 }
 const builtAppJs = fs.readFileSync(path.join(DIST, 'assets', 'app.js'), 'utf8');
 assert.ok(builtAppJs.includes('function readNumInput'), 'readNumInput helper must be present in built app.js');
+assert.ok(builtAppJs.includes('УСН недоступна в выбранном сценарии'), 'Must show neutral USN scenario message');
+assert.ok(!builtAppJs.includes('необходим переход на ОСНО'), 'Must not unconditionally demand OSNO');
+assert.ok(!builtAppJs.includes('требуется ОСНО'), 'Must not unconditionally demand OSNO');
 assert.ok(!builtAppJs.includes("getElementById('pfDrr').value) || 10"), 'pfDrr 0% fallback bug still in app.js');
 assert.ok(!builtAppJs.includes("getElementById('pfDiscountShow').value) || 45"), 'pfDiscountShow 0% fallback bug still in app.js');
 

@@ -822,9 +822,9 @@ function initTaxesMode() {
       if (!winner) {
         const reasonText =
           prevYearIncome !== null && prevYearIncome > customLimits.usnMaxLimit
-            ? `Доход прошлого года без НДС (${fmtRub(prevYearIncome)}) превышает предельный лимит УСН ${taxYear} г. (${usnMaxMln} млн ₽)`
-            : `Даже за вычетом НДС 7% налоговый доход по КУДиР (${fmtRub(exVatAt7)}/год при продажах ${fmtRub(annualRevenue)}/год) превышает лимит УСН ${taxYear} г. (${usnMaxMln} млн ₽)`;
-        banner.textContent = `⚠️ ${reasonText} — необходим переход на ОСНО (НДС 22%).`;
+            ? `доход прошлого года без НДС (${fmtRub(prevYearIncome)}) превышает предельный лимит УСН ${taxYear} г. (${usnMaxMln} млн ₽)`
+            : `при ставке НДС 7% налоговый доход по КУДиР без НДС (${fmtRub(exVatAt7)}/год при продажах ${fmtRub(annualRevenue)}/год) превышает лимит УСН ${taxYear} г. (${usnMaxMln} млн ₽)`;
+        banner.textContent = `⚠️ УСН недоступна в выбранном сценарии: ${reasonText}. Калькулятор моделирует УСН без НДС и со ставками НДС 5% / 7% (для УСН с обычным НДС 22% и вычетами либо ОСНО нужен отдельный расчёт с учётом входящего НДС).`;
       } else {
         const exVatNote =
           winner.ndsRate > 0
@@ -928,7 +928,7 @@ function initIpVsNpdMode() {
 
     let vatRegimeNote = '';
     if (!bestIp) {
-      vatRegimeNote = ` Налоговый доход без НДС (${fmtRub(exVatAt7)}/год) или доход прошлого года превышает потолок УСН ${taxYear} г. (${usnMaxMln} млн ₽) — требуется ОСНО (НДС 22%).`;
+      vatRegimeNote = ` УСН недоступна в выбранном сценарии (со ставками НДС 5% / 7% лимит ${usnMaxMln} млн ₽ без НДС в ${taxYear} г. превышен).`;
     } else if (bestIp.ndsRate === 7) {
       vatRegimeNote = ` При продажах ${fmtRub(annualRev)}/год налоговый доход без НДС составляет ${fmtRub(bestIp.taxIncomeAnnual)}/год (диапазон ${nds5Mln}–${usnMaxMln} млн ₽ в ${taxYear} г.) — применяется УСН с НДС 7%, рекомендуем «${bestIp.name}».`;
     } else if (bestIp.ndsRate === 5) {
@@ -938,7 +938,7 @@ function initIpVsNpdMode() {
     }
 
     if (!bestIp) {
-      verdict.textContent = `⚠️ Налоговый доход без НДС превышает максимальный лимит УСН в ${taxYear} году (${usnMaxMln} млн ₽/год) — ни самозанятость, ни УСН недоступны, требуется ИП или ООО на ОСНО (НДС 22%).`;
+      verdict.textContent = `⚠️ УСН недоступна в выбранном сценарии: в расчёте со ставкой НДС 7% доход без НДС (${fmtRub(exVatAt7)}/год${prevYearIncome ? `, прошлый год ${fmtRub(prevYearIncome)}` : ''}) превышает лимит ${usnMaxMln} млн ₽ в ${taxYear} году. Калькулятор не моделирует УСН с обычным НДС 22% (с вычетом входящего НДС) и ОСНО.`;
     } else if (origin === 'resale') {
       verdict.textContent =
         `⚠️ Для перепродажи закупленных товаров самозанятость (НПД) запрещена законом 422-ФЗ — нужен статус ИП.${vatRegimeNote}`;
@@ -956,7 +956,7 @@ function initIpVsNpdMode() {
     const summaryEl = document.getElementById('ipMathSummary');
     if (summaryEl) {
       if (!bestIp) {
-        summaryEl.innerHTML = `<div class="small muted">При продажах <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год; доход без НДС 7% — <strong>${fmtRub(exVatAt7)}/год</strong>) лимит УСН ${taxYear} года (${usnMaxMln} млн ₽) превышен — расчёт ведётся по общей системе налогообложения (ОСНО, НДС 22%).</div>`;
+        summaryEl.innerHTML = `<div class="small muted">При продажах <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год; доход без НДС 7% — <strong>${fmtRub(exVatAt7)}/год</strong>) <strong>УСН недоступна в выбранном сценарии</strong> (лимит ${taxYear} г. — ${usnMaxMln} млн ₽ без НДС; режимы с обычным НДС 22% и вычетом входящего НДС в данном калькуляторе не моделируются).</div>`;
       } else {
         const exVatInfo =
           bestIp.ndsRate > 0
