@@ -26,6 +26,14 @@ function fmtRub(n) {
 function fmtPct(n) {
   return `${(Number(n) || 0).toFixed(1)}%`;
 }
+function readNumInput(id, fallback = 0) {
+  const el = document.getElementById(id);
+  if (!el) return fallback;
+  const raw = String(el.value ?? '').trim();
+  if (raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : fallback;
+}
 function xmlEsc(s = '') {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
@@ -489,14 +497,14 @@ function initCompareMode() {
     const cat = getCategoryBySlug(catSel.value) || CATEGORIES[0];
     const shared = {
       scheme: 'fbo',
-      price: Number(document.getElementById('cmpPrice').value) || 0,
-      cost: Number(document.getElementById('cmpCost').value) || 0,
-      pack: Number(document.getElementById('cmpPack').value) || 0,
-      buyoutPct: Number(document.getElementById('cmpBuyout').value) || 80,
-      drrPct: Number(document.getElementById('cmpDrr').value) || 10,
-      l: Number(document.getElementById('cmpL').value) || 25,
-      w: Number(document.getElementById('cmpW').value) || 18,
-      h: Number(document.getElementById('cmpH').value) || 9,
+      price: Math.max(0, readNumInput('cmpPrice', 0)),
+      cost: Math.max(0, readNumInput('cmpCost', 0)),
+      pack: Math.max(0, readNumInput('cmpPack', 0)),
+      buyoutPct: Math.max(5, Math.min(100, readNumInput('cmpBuyout', 80))),
+      drrPct: Math.max(0, readNumInput('cmpDrr', 10)),
+      l: Math.max(1, readNumInput('cmpL', 25)),
+      w: Math.max(1, readNumInput('cmpW', 18)),
+      h: Math.max(1, readNumInput('cmpH', 9)),
       taxMode: document.getElementById('cmpTax').value || 'usn6',
     };
 
@@ -543,6 +551,7 @@ function initCompareMode() {
       document.getElementById('cmpCost').value = cat.defaults.cost;
       document.getElementById('cmpPack').value = cat.defaults.pack;
       document.getElementById('cmpBuyout').value = cat.buyoutPct;
+      document.getElementById('cmpDrr').value = cat.defaults.drr;
       document.getElementById('cmpL').value = cat.defaults.l;
       document.getElementById('cmpW').value = cat.defaults.w;
       document.getElementById('cmpH').value = cat.defaults.h;
@@ -564,17 +573,16 @@ function initPriceFinderMode() {
   function renderPf() {
     const mp = document.getElementById('pfMp').value;
     const cat = getCategoryBySlug(catSel.value) || CATEGORIES[0];
-    const rawTarget = Number(document.getElementById('pfTargetMargin').value);
-    const targetMargin = Math.max(1, Math.min(95, Number.isFinite(rawTarget) && rawTarget > 0 ? rawTarget : 25));
-    const discountShow = Math.max(0, Math.min(85, Number(document.getElementById('pfDiscountShow').value) || 45));
+    const targetMargin = Math.max(1, Math.min(95, readNumInput('pfTargetMargin', 25)));
+    const discountShow = Math.max(0, Math.min(85, readNumInput('pfDiscountShow', 45)));
 
     const baseInput = {
       marketplace: mp,
       scheme: 'fbo',
-      cost: Number(document.getElementById('pfCost').value) || 0,
-      pack: Number(document.getElementById('pfPack').value) || 0,
-      buyoutPct: Number(document.getElementById('pfBuyout').value) || 85,
-      drrPct: Number(document.getElementById('pfDrr').value) || 10,
+      cost: Math.max(0, readNumInput('pfCost', 0)),
+      pack: Math.max(0, readNumInput('pfPack', 0)),
+      buyoutPct: Math.max(5, Math.min(100, readNumInput('pfBuyout', 85))),
+      drrPct: Math.max(0, readNumInput('pfDrr', 10)),
       commissionPct: mp === 'ozon' ? cat.ozonCommFbo : cat.wbCommFbo,
       l: cat.defaults.l,
       w: cat.defaults.w,
@@ -623,9 +631,15 @@ function initPriceFinderMode() {
         <p class="small muted mt-6">Фактическая маржа: <strong>${fmtPct(res.marginPct)}</strong> · Прибыль: <strong>${fmtRub(res.netProfit)} / шт.</strong> · ROI: <strong>${fmtPct(res.roiPct)}</strong>.</p>
       </div>
       <div class="card pad" style="border-top:4px solid #4f46e5;">
-        <span class="small muted">«Перечёркнутая» цена до скидки ${discountShow}%</span>
+        <span class="small muted">${
+          discountShow > 0 ? `«Перечёркнутая» цена до скидки ${discountShow}%` : 'Цена без витринной скидки (0%)'
+        }</span>
         <div class="kpi-val mt-6" style="color:#4f46e5;">${fmtRub(crossedOutPrice)}</div>
-        <p class="small muted mt-6">Укажите эту цену в ЛК маркетплейса и поставьте скидку ${discountShow}% → на витрине будет ${fmtRub(recPrice)}.</p>
+        <p class="small muted mt-6">${
+          discountShow > 0
+            ? `Укажите эту цену в ЛК маркетплейса и поставьте скидку ${discountShow}% → на витрине будет ${fmtRub(recPrice)}.`
+            : `Скидка 0% — цена до скидки совпадает с рекомендуемой ценой продажи ${fmtRub(recPrice)}.`
+        }</p>
       </div>
     `;
   }
@@ -697,12 +711,12 @@ function initWarehousesMode() {
   if (!body) return;
 
   function renderWh() {
-    const l = Math.max(1, Number(document.getElementById('whL').value) || 28);
-    const w = Math.max(1, Number(document.getElementById('whW').value) || 18);
-    const h = Math.max(1, Number(document.getElementById('whH').value) || 10);
-    const price = Math.max(10, Number(document.getElementById('whPrice').value) || 1590);
-    const buyout = Math.max(10, Math.min(100, Number(document.getElementById('whBuyout').value) || 80));
-    const qty = Math.max(1, Number(document.getElementById('whQty').value) || 100);
+    const l = Math.max(1, readNumInput('whL', 28));
+    const w = Math.max(1, readNumInput('whW', 18));
+    const h = Math.max(1, readNumInput('whH', 10));
+    const price = Math.max(10, readNumInput('whPrice', 1590));
+    const buyout = Math.max(10, Math.min(100, readNumInput('whBuyout', 80)));
+    const qty = Math.max(1, readNumInput('whQty', 100));
 
     const vol = calcVolumeLiters(l, w, h);
     const p = buyout / 100;
@@ -748,28 +762,49 @@ function initTaxesMode() {
   if (!body) return;
 
   function renderTx() {
-    const monthlyRevenue = Math.max(0, Number(document.getElementById('txRev').value) || 0);
-    const monthlyCogs = Math.max(0, Number(document.getElementById('txCogs').value) || 0);
-    const monthlyMpFees = Math.max(0, Number(document.getElementById('txMp').value) || 0);
+    const monthlyRevenue = Math.max(0, readNumInput('txRev', 0));
+    const monthlyCogs = Math.max(0, readNumInput('txCogs', 0));
+    const monthlyMpFees = Math.max(0, readNumInput('txMp', 0));
+    const annualRevenue = monthlyRevenue * 12;
 
     const list = compareTaxRegimes({ monthlyRevenue, monthlyCogs, monthlyMpFees });
-    const ipEligible = list.filter((t) => t.allowsResale && t.eligible).sort((a, b) => b.netProfit - a.netProfit);
-    const winner = ipEligible[0];
-    const runnerUp = ipEligible[1];
+    const bracketRegimes = list
+      .filter((t) => t.allowsResale && t.inBracket)
+      .sort((a, b) => b.netProfit - a.netProfit);
+    const ipEligible = list
+      .filter((t) => t.allowsResale && t.eligible)
+      .sort((a, b) => b.netProfit - a.netProfit);
+
+    const activePool = bracketRegimes.length ? bracketRegimes : ipEligible;
+    const winner = activePool[0] || null;
+    const runnerUp = activePool[1] || null;
     const banner = document.getElementById('txWinnerBanner');
-    if (banner && winner && runnerUp) {
-      const saveMonth = Math.max(0, winner.netProfit - runnerUp.netProfit);
-      banner.textContent =
-        saveMonth > 0
-          ? `🏆 Для ИП выгоднее всего «${winner.name}»: экономия +${fmtRub(saveMonth)}/мес (+${fmtRub(saveMonth * 12)} в год) по сравнению с «${runnerUp.name}»`
-          : `Оптимальный режим для ИП: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+    if (banner) {
+      if (annualRevenue > 490_500_000) {
+        banner.textContent = `⚠️ Годовой оборот ${fmtRub(annualRevenue)} превышает максимальный лимит УСН в 2026 году (490,5 млн ₽/год) — необходим переход на ОСНО (НДС 22%).`;
+      } else if (winner && runnerUp) {
+        const saveMonth = Math.max(0, winner.netProfit - runnerUp.netProfit);
+        banner.textContent =
+          saveMonth > 0
+            ? `🏆 На обороте ${fmtRub(annualRevenue)}/год для ИП выгоднее всего «${winner.name}»: экономия +${fmtRub(saveMonth)}/мес (+${fmtRub(saveMonth * 12)} в год) по сравнению с «${runnerUp.name}»`
+            : `Оптимальный режим для ИП на обороте ${fmtRub(annualRevenue)}/год: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+      } else if (winner) {
+        banner.textContent = `🏆 Оптимальный режим для ИП: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+      }
     }
 
     body.innerHTML = list
       .map((t) => {
         const isBest = winner && t.id === winner.id;
-        const warn = !t.eligible ? ' · превышен лимит выручки!' : '';
-        return `<tr style="${isBest ? 'background:#ecfdf5;' : !t.eligible ? 'opacity:0.55;' : ''}">
+        const limitMln = Number.isFinite(t.maxAnnualRev)
+          ? (t.maxAnnualRev / 1_000_000).toLocaleString('ru-RU')
+          : '';
+        const warn = !t.eligible
+          ? ` · превышен лимит ${limitMln} млн ₽/год!`
+          : t.allowsResale && !t.inBracket
+          ? ' · справочно для более высокого оборота'
+          : '';
+        return `<tr style="${isBest ? 'background:#ecfdf5;' : !t.eligible ? 'opacity:0.5;' : ''}">
           <td><strong>${isBest ? '🏆 ' : ''}${t.name}</strong><div class="small muted">${t.note}${warn}</div></td>
           <td class="num">${fmtRub(t.tax)}</td>
           <td class="num">${t.effRate}%</td>
@@ -793,32 +828,70 @@ function initIpVsNpdMode() {
 
   function renderIp() {
     const origin = document.getElementById('ipOrigin').value;
-    const rev = Math.max(10000, Number(document.getElementById('ipMonthlyRev').value) || 300000);
-    const expPct = Math.max(10, Math.min(95, Number(document.getElementById('ipExpensesPct').value) || 70));
+    const rev = Math.max(0, readNumInput('ipMonthlyRev', 300000));
+    const expPct = Math.max(0, Math.min(99, readNumInput('ipExpensesPct', 70)));
+    const annualRev = rev * 12;
     const totalExp = Math.round(rev * (expPct / 100));
-    const list = compareTaxRegimes({ monthlyRevenue: rev, monthlyCogs: Math.round(totalExp * 0.5), monthlyMpFees: Math.round(totalExp * 0.5) });
-    const usn6 = list.find((t) => t.id === 'usn6');
-    const usn15 = list.find((t) => t.id === 'usn15');
+    const list = compareTaxRegimes({
+      monthlyRevenue: rev,
+      monthlyCogs: Math.round(totalExp * 0.5),
+      monthlyMpFees: Math.round(totalExp * 0.5),
+    });
+
+    const bracketIp = list
+      .filter((t) => t.allowsResale && t.inBracket)
+      .sort((a, b) => b.netProfit - a.netProfit);
+    const eligibleIp = list
+      .filter((t) => t.allowsResale && t.eligible)
+      .sort((a, b) => b.netProfit - a.netProfit);
+    const activeIpPool = bracketIp.length ? bracketIp : eligibleIp;
+    const bestIp = activeIpPool[0] || null;
+    const secondIp = activeIpPool[1] || null;
     const npd = list.find((t) => t.id === 'npd4');
 
-    if (origin === 'resale') {
+    const vatRegimeNote =
+      annualRev > 490_500_000
+        ? ` При обороте ${fmtRub(annualRev)}/год превышен потолок УСН (490,5 млн ₽) — требуется ОСНО (НДС 22%).`
+        : annualRev > 272_500_000
+        ? ` При обороте ${fmtRub(annualRev)}/год (свыше 272,5 млн ₽) применяется УСН со ставкой НДС 7% — рекомендуем «${bestIp?.name || 'УСН + НДС 7%'}».`
+        : annualRev > 20_000_000
+        ? ` При обороте ${fmtRub(annualRev)}/год превышен порог освобождения от НДС в 2026 г. (20 млн ₽) — УСН без НДС недоступна, оптимален режим «${bestIp?.name || 'УСН + НДС 5%'}».`
+        : bestIp
+        ? ` Оптимальный режим без НДС (до 20 млн ₽/год): «${bestIp.name}».`
+        : '';
+
+    if (annualRev > 490_500_000) {
+      verdict.textContent = `⚠️ Годовой оборот ${fmtRub(annualRev)} превышает максимальный лимит УСН в 2026 году (490,5 млн ₽/год) — ни самозанятость, ни УСН недоступны, требуется ИП или ООО на ОСНО (НДС 22%).`;
+    } else if (origin === 'resale') {
       verdict.textContent =
-        '⚠️ Для перепродажи закупленных товаров самозанятость (НПД) запрещена законом 422-ФЗ — нужен статус ИП (регистрируется онлайн через банк за 0 ₽ без госпошлины).';
+        `⚠️ Для перепродажи закупленных товаров самозанятость (НПД) запрещена законом 422-ФЗ — нужен статус ИП.${vatRegimeNote}`;
     } else if (origin === 'marked') {
       verdict.textContent =
-        '⚠️ Товары с маркировкой «Честный ЗНАК» (одежда, обувь, текстиль, парфюм, БАДы) самозанятым продавать нельзя — требуется ИП.';
-    } else if (rev * 12 > 2_400_000) {
+        `⚠️ Товары с маркировкой «Честный ЗНАК» (одежда, обувь, текстиль, парфюм, БАДы) самозанятым продавать нельзя — требуется ИП.${vatRegimeNote}`;
+    } else if (annualRev > 2_400_000) {
       verdict.textContent =
-        `⚠️ Годовой оборот ${fmtRub(rev * 12)} превышает лимит самозанятого (2,4 млн ₽/год) — сразу открывайте ИП на УСН, чтобы не потерять карточку товара при смене юрлица.`;
+        `⚠️ Годовой оборот ${fmtRub(annualRev)} превышает лимит самозанятого (2,4 млн ₽/год) — открывайте ИП.${vatRegimeNote}`;
     } else {
       verdict.textContent =
-        `✅ Вы можете стартовать как самозанятый (товар своего производства без маркировки ЧЗ, оборот ${fmtRub(rev * 12)}/год в пределах 2,4 млн ₽), но при масштабировании карточку нельзя перенести с физлица на ИП — многие сразу открывают ИП за 0 ₽.`;
+        `✅ Вы можете стартовать как самозанятый (товар своего производства без маркировки ЧЗ, оборот ${fmtRub(annualRev)}/год в пределах 2,4 млн ₽), но при масштабировании карточку нельзя перенести с физлица на ИП — многие сразу открывают ИП за 0 ₽.${vatRegimeNote}`;
     }
 
-    const bestIp = usn15 && usn6 && usn15.netProfit > usn6.netProfit ? usn15 : usn6;
     const summaryEl = document.getElementById('ipMathSummary');
-    if (summaryEl && bestIp && npd) {
-      summaryEl.innerHTML = `<div class="small muted">На вашем обороте <strong>${fmtRub(rev)}/мес</strong> при расходах ${expPct}%: налог + взносы ИП на <strong>${bestIp.name}</strong> составят <strong>${fmtRub(bestIp.tax)}/мес</strong> (чистыми <strong>${fmtRub(bestIp.netProfit)}/мес</strong>), на НПД 4% — <strong>${fmtRub(npd.tax)}/мес</strong>.</div>`;
+    if (summaryEl) {
+      if (annualRev > 490_500_000) {
+        summaryEl.innerHTML = `<div class="small muted">На обороте <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год) лимит УСН 2026 года (490,5 млн ₽) превышен — расчёт ведётся по общей системе налогообложения (ОСНО, НДС 22%).</div>`;
+      } else if (bestIp) {
+        const altNote = secondIp
+          ? ` (на альтернативном режиме «${secondIp.name}» налог + взносы составят ${fmtRub(secondIp.tax)}/мес, чистыми ${fmtRub(secondIp.netProfit)}/мес)`
+          : '';
+        const npdNote =
+          npd && npd.eligible && origin === 'own'
+            ? `, на НПД 4% — <strong>${fmtRub(npd.tax)}/мес</strong>`
+            : annualRev > 2_400_000
+            ? ' (НПД 4% недоступен свыше 2,4 млн ₽/год)'
+            : '';
+        summaryEl.innerHTML = `<div class="small muted">На вашем обороте <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год) при расходах ${expPct}% оптимален режим <strong>${bestIp.name}</strong>: налог + взносы ИП составят <strong>${fmtRub(bestIp.tax)}/мес</strong>, чистыми <strong>${fmtRub(bestIp.netProfit)}/мес</strong>${altNote}${npdNote}.</div>`;
+      }
     }
   }
 

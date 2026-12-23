@@ -333,6 +333,7 @@ export function renderCalculatorWidget({
                   <option value="usn6_nds7">УСН 6% + НДС 7%</option>
                   <option value="usn15">УСН Доходы − Расходы 15%</option>
                   <option value="usn15_nds5">УСН 15% + НДС 5%</option>
+                  <option value="usn15_nds7">УСН 15% + НДС 7%</option>
                   <option value="npd4">Самозанятый (НПД 4%)</option>
                   <option value="npd6">Самозанятый (НПД 6%)</option>
                   <option value="none">Без налога</option>

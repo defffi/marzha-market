@@ -21,6 +21,61 @@ export const WAREHOUSES = [
   { id: 'ozon-il-min', mp: 'ozon', name: 'Ozon · Без локализации <50% (×1.65)', short: 'Ozon ИЛ <50% ×1.65', coef: 1.65, note: 'Максимальная наценка логистики' },
 ];
 
+export const IP_FIXED_CONTRIB_2026 = 57_390; // Фиксированные взносы ИП «за себя» в 2026 г. (пп. 1 п. 1.2 ст. 430 НК РФ)
+export const IP_EXTRA_1PCT_MAX_2026 = 321_818; // Максимум доп. взноса ИП 1% свыше 300 тыс. ₽ в 2026 г. (пп. 2 п. 1.2 ст. 430 НК РФ)
+
+export function calcIpMonthlyContributions2026(annualContribBase) {
+  const base = Math.max(0, Number(annualContribBase) || 0);
+  const extraAnnual = Math.min(IP_EXTRA_1PCT_MAX_2026, Math.max(0, (base - 300_000) * 0.01));
+  return (IP_FIXED_CONTRIB_2026 + extraAnnual) / 12;
+}
+
+export function calcPerUnitTax(taxMode, price, preTaxProfit) {
+  // По п. 1 ст. 346.15 и п. 1 ст. 248 НК РФ из доходов УСН исключаются суммы предъявленного НДС (5% или 7%)
+  if (taxMode === 'usn6') {
+    return { tax: price * 0.06, taxLabel: 'УСН Доходы 6%' };
+  }
+  if (taxMode === 'usn6_nds5') {
+    const nds = (price * 5) / 105;
+    const base = price - nds;
+    return { tax: base * 0.06 + nds, taxLabel: 'УСН 6% + НДС 5%' };
+  }
+  if (taxMode === 'usn6_nds7') {
+    const nds = (price * 7) / 107;
+    const base = price - nds;
+    return { tax: base * 0.06 + nds, taxLabel: 'УСН 6% + НДС 7%' };
+  }
+  if (taxMode === 'usn15') {
+    return {
+      tax: Math.max(price * 0.01, Math.max(0, preTaxProfit) * 0.15),
+      taxLabel: 'УСН Доходы−Расходы 15%',
+    };
+  }
+  if (taxMode === 'usn15_nds5') {
+    const nds = (price * 5) / 105;
+    const base = price - nds;
+    return {
+      tax: Math.max(base * 0.01, Math.max(0, preTaxProfit - nds) * 0.15) + nds,
+      taxLabel: 'УСН 15% + НДС 5%',
+    };
+  }
+  if (taxMode === 'usn15_nds7') {
+    const nds = (price * 7) / 107;
+    const base = price - nds;
+    return {
+      tax: Math.max(base * 0.01, Math.max(0, preTaxProfit - nds) * 0.15) + nds,
+      taxLabel: 'УСН 15% + НДС 7%',
+    };
+  }
+  if (taxMode === 'npd4') {
+    return { tax: price * 0.04, taxLabel: 'Самозанятый (НПД 4%)' };
+  }
+  if (taxMode === 'npd6') {
+    return { tax: price * 0.06, taxLabel: 'Самозанятый (НПД 6%)' };
+  }
+  return { tax: 0, taxLabel: 'Без налога' };
+}
+
 export function calcVolumeLiters(l, w, h) {
   const vol = ((Number(l) || 0) * (Number(w) || 0) * (Number(h) || 0)) / 1000;
   return Math.max(0.1, Number(vol.toFixed(2)));
@@ -110,32 +165,7 @@ export function calculateUnitEconomics(input) {
 
   const mpFees = commission + effectiveLogistics + storageCost + acquiring;
   const preTaxProfit = price - cost - pack - mpFees - ads - defect;
-
-  let tax = 0;
-  let taxLabel = 'Без налога';
-  if (taxMode === 'usn6') {
-    tax = price * 0.06;
-    taxLabel = 'УСН Доходы 6%';
-  } else if (taxMode === 'usn6_nds5') {
-    tax = price * 0.06 + (price * 5) / 105;
-    taxLabel = 'УСН 6% + НДС 5%';
-  } else if (taxMode === 'usn6_nds7') {
-    tax = price * 0.06 + (price * 7) / 107;
-    taxLabel = 'УСН 6% + НДС 7%';
-  } else if (taxMode === 'usn15') {
-    tax = Math.max(price * 0.01, Math.max(0, preTaxProfit) * 0.15);
-    taxLabel = 'УСН Доходы−Расходы 15%';
-  } else if (taxMode === 'usn15_nds5') {
-    const nds = (price * 5) / 105;
-    tax = Math.max((price - nds) * 0.01, Math.max(0, preTaxProfit - nds) * 0.15) + nds;
-    taxLabel = 'УСН 15% + НДС 5%';
-  } else if (taxMode === 'npd4') {
-    tax = price * 0.04;
-    taxLabel = 'Самозанятый (НПД 4%)';
-  } else if (taxMode === 'npd6') {
-    tax = price * 0.06;
-    taxLabel = 'Самозанятый (НПД 6%)';
-  }
+  const { tax, taxLabel } = calcPerUnitTax(taxMode, price, preTaxProfit);
 
   const netProfit = preTaxProfit - tax;
   const marginPct = price > 0 ? (netProfit / price) * 100 : 0;
@@ -274,18 +304,7 @@ function calculateUnitEconomicsWithoutSolver(input) {
   const ads = price * (drrPct / 100);
   const defect = (cost + pack) * (defectPct / 100);
   const preTaxProfit = price - cost - pack - mpFees - ads - defect;
-
-  let tax = 0;
-  if (taxMode === 'usn6') tax = price * 0.06;
-  else if (taxMode === 'usn6_nds5') tax = price * 0.06 + (price * 5) / 105;
-  else if (taxMode === 'usn6_nds7') tax = price * 0.06 + (price * 7) / 107;
-  else if (taxMode === 'usn15') tax = Math.max(price * 0.01, Math.max(0, preTaxProfit) * 0.15);
-  else if (taxMode === 'usn15_nds5') {
-    const nds = (price * 5) / 105;
-    tax = Math.max((price - nds) * 0.01, Math.max(0, preTaxProfit - nds) * 0.15) + nds;
-  }
-  else if (taxMode === 'npd4') tax = price * 0.04;
-  else if (taxMode === 'npd6') tax = price * 0.06;
+  const { tax } = calcPerUnitTax(taxMode, price, preTaxProfit);
 
   const netProfit = preTaxProfit - tax;
   const marginPct = price > 0 ? (netProfit / price) * 100 : 0;
@@ -301,79 +320,120 @@ export function findPriceForProfit(baseInput, targetProfitRub = 400) {
 }
 
 /**
- * Сравнение налоговых режимов селлера на месячном/годовом обороте.
+ * Сравнение налоговых режимов селлера на месячном/годовом обороте (правила ФНС 2026 г.):
+ * - Освобождение от НДС на УСН — до 20 млн ₽/год
+ * - Ставка НДС 5% на УСН — от 20 до 272,5 млн ₽/год
+ * - Ставка НДС 7% на УСН — от 272,5 до 490,5 млн ₽/год (свыше 490,5 млн ₽ — ОСНО)
+ * - Взносы ИП 2026: фикс. 57 390 ₽/год + 1% свыше 300 000 ₽ (не более 321 818 ₽/год);
+ *   на УСН «Доходы» база 1% — доходы без НДС, на УСН «Доходы − Расходы» — доходы (без НДС) за вычетом расходов.
  */
 export function compareTaxRegimes({ monthlyRevenue = 450000, monthlyCogs = 160000, monthlyMpFees = 155000 }) {
   const rev = Math.max(0, Number(monthlyRevenue) || 0);
   const cogs = Math.max(0, Number(monthlyCogs) || 0);
   const mp = Math.max(0, Number(monthlyMpFees) || 0);
   const preTax = rev - cogs - mp;
-  const ipFixedMonthly = Math.round(57390 / 12); // Фиксированные взносы ИП 2026 (~57 390 ₽/год)
+  const annualRev = rev * 12;
 
-  const calc = (id, name, note, taxFn, allowsResale = true, maxAnnualRev = Infinity) => {
+  const calc = (id, name, note, taxFn, { allowsResale = true, minAnnualRev = 0, maxAnnualRev = Infinity } = {}) => {
     const rawTax = Math.max(0, Math.round(taxFn()));
     const net = Math.round(preTax - rawTax);
     const effRate = rev > 0 ? Number(((rawTax / rev) * 100).toFixed(1)) : 0;
-    const eligible = rev * 12 <= maxAnnualRev;
-    return { id, name, note, tax: rawTax, netProfit: net, effRate, allowsResale, eligible };
+    const eligible = annualRev <= maxAnnualRev;
+    const inBracket = annualRev > minAnnualRev && annualRev <= maxAnnualRev;
+    return {
+      id,
+      name,
+      note,
+      tax: rawTax,
+      netProfit: net,
+      effRate,
+      allowsResale,
+      eligible,
+      inBracket: minAnnualRev === 0 ? annualRev <= maxAnnualRev : inBracket,
+      maxAnnualRev,
+    };
   };
-
-  // На УСН 6% ИП без сотрудников уменьшает налог вплоть до 100% на фиксированные взносы + 1% свыше 300 тыс./год
-  const extra1PctMonthly = Math.max(0, Math.round((Math.max(0, rev * 12 - 300000) * 0.01) / 12));
-  const ipContribMonthly = ipFixedMonthly + extra1PctMonthly;
 
   return [
     calc(
       'usn6',
       'ИП · УСН «Доходы» 6% (без НДС)',
-      'До 20 млн ₽/год в 2026 г. — без НДС; налог с полной реализации уменьшается на взносы ИП',
-      () => Math.max(0, rev * 0.06 - ipContribMonthly) + ipContribMonthly,
-      true,
-      20_000_000
+      'До 20 млн ₽/год в 2026 г. — без НДС; налог уменьшается на взносы ИП (57 390 ₽ + 1%, лимит 1% — 321 818 ₽/год)',
+      () => {
+        const ipContrib = calcIpMonthlyContributions2026(annualRev);
+        return Math.max(0, rev * 0.06 - ipContrib) + ipContrib;
+      },
+      { allowsResale: true, minAnnualRev: 0, maxAnnualRev: 20_000_000 }
     ),
     calc(
       'usn15',
       'ИП · УСН «Доходы − Расходы» 15% (без НДС)',
-      'До 20 млн ₽/год в 2026 г. — без НДС; нужны документы на закупку (минимум 1% с оборота)',
+      'До 20 млн ₽/год в 2026 г. — без НДС; взнос 1% считается с доходов минус расходы (минимум УСН — 1% с оборота)',
       () => {
-        const profitAfterContrib = Math.max(0, preTax - ipContribMonthly);
-        return Math.max(rev * 0.01, profitAfterContrib * 0.15) + ipContribMonthly;
+        const ipContrib = calcIpMonthlyContributions2026(Math.max(0, preTax) * 12);
+        const profitAfterContrib = Math.max(0, preTax - ipContrib);
+        return Math.max(rev * 0.01, profitAfterContrib * 0.15) + ipContrib;
       },
-      true,
-      20_000_000
+      { allowsResale: true, minAnnualRev: 0, maxAnnualRev: 20_000_000 }
     ),
     calc(
       'usn6_nds5',
       'ИП · УСН 6% + НДС 5%',
-      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. (без вычета входящего НДС)',
+      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. (база УСН 6% считается за вычетом НДС 5%)',
       () => {
         const nds = (rev * 5) / 105;
         const base = rev - nds;
-        return nds + Math.max(0, base * 0.06 - ipContribMonthly) + ipContribMonthly;
+        const ipContrib = calcIpMonthlyContributions2026(base * 12);
+        return nds + Math.max(0, base * 0.06 - ipContrib) + ipContrib;
       },
-      true,
-      272_500_000
+      { allowsResale: true, minAnnualRev: 20_000_000, maxAnnualRev: 272_500_000 }
     ),
     calc(
       'usn15_nds5',
       'ИП · УСН 15% + НДС 5%',
-      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. и подтверждённых расходах',
+      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. и подтверждённых расходах (база УСН и взноса 1% — без НДС)',
       () => {
         const nds = (rev * 5) / 105;
         const base = rev - nds;
-        const profitAfterContrib = Math.max(0, preTax - nds - ipContribMonthly);
-        return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContribMonthly;
+        const preTaxExclNds = preTax - nds;
+        const ipContrib = calcIpMonthlyContributions2026(Math.max(0, preTaxExclNds) * 12);
+        const profitAfterContrib = Math.max(0, preTaxExclNds - ipContrib);
+        return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContrib;
       },
-      true,
-      272_500_000
+      { allowsResale: true, minAnnualRev: 20_000_000, maxAnnualRev: 272_500_000 }
+    ),
+    calc(
+      'usn6_nds7',
+      'ИП · УСН 6% + НДС 7%',
+      'При доходе от 272,5 до 490,5 млн ₽/год в 2026 г. (база УСН 6% считается за вычетом НДС 7%)',
+      () => {
+        const nds = (rev * 7) / 107;
+        const base = rev - nds;
+        const ipContrib = calcIpMonthlyContributions2026(base * 12);
+        return nds + Math.max(0, base * 0.06 - ipContrib) + ipContrib;
+      },
+      { allowsResale: true, minAnnualRev: 272_500_000, maxAnnualRev: 490_500_000 }
+    ),
+    calc(
+      'usn15_nds7',
+      'ИП · УСН 15% + НДС 7%',
+      'При доходе от 272,5 до 490,5 млн ₽/год в 2026 г. и подтверждённых расходах (база УСН и взноса 1% — без НДС)',
+      () => {
+        const nds = (rev * 7) / 107;
+        const base = rev - nds;
+        const preTaxExclNds = preTax - nds;
+        const ipContrib = calcIpMonthlyContributions2026(Math.max(0, preTaxExclNds) * 12);
+        const profitAfterContrib = Math.max(0, preTaxExclNds - ipContrib);
+        return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContrib;
+      },
+      { allowsResale: true, minAnnualRev: 272_500_000, maxAnnualRev: 490_500_000 }
     ),
     calc(
       'npd4',
       'Самозанятый · НПД 4%',
-      'Только товары собственного производства! Лимит до 2,4 млн ₽/год',
+      'Только товары собственного производства без маркировки ЧЗ! Лимит до 2,4 млн ₽/год',
       () => rev * 0.04,
-      false,
-      2_400_000
+      { allowsResale: false, minAnnualRev: 0, maxAnnualRev: 2_400_000 }
     ),
   ];
 }

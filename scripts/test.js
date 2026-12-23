@@ -14,6 +14,9 @@ import {
   calcVolumeLiters,
   WAREHOUSES,
   compareTaxRegimes,
+  calcIpMonthlyContributions2026,
+  IP_FIXED_CONTRIB_2026,
+  IP_EXTRA_1PCT_MAX_2026,
 } from '../src/lib/calc-engine.js';
 import { CATEGORIES } from '../src/data/categories.js';
 import { fmtRub } from '../src/views/templates.js';
@@ -78,7 +81,7 @@ assert.ok(WAREHOUSES.length >= 12, 'Expected warehouse presets');
 const withSpp = calculateUnitEconomics({ ...wbClothes, price: 2000, sppPct: 20 });
 assert.equal(withSpp.buyerPriceWithSpp, 1600);
 const taxCmp = compareTaxRegimes({ monthlyRevenue: 500000, monthlyCogs: 200000, monthlyMpFees: 170000 });
-assert.equal(taxCmp.length, 5);
+assert.equal(taxCmp.length, 7);
 
 // Регрессия #2: недостижимая маржа (70% при удержаниях ~46%) должна возвращать null / reachable=false, а НЕ 50 000 ₽
 const unreachable70 = solveMarginTarget({
@@ -127,6 +130,63 @@ const over20m = compareTaxRegimes({ monthlyRevenue: 2_000_000, monthlyCogs: 800_
 assert.equal(over20m.find((t) => t.id === 'usn6').eligible, false, '24M/yr must exceed 2026 20M VAT-free USN limit');
 assert.equal(over20m.find((t) => t.id === 'usn15').eligible, false, '24M/yr must exceed 2026 20M VAT-free USN15 limit');
 assert.equal(over20m.find((t) => t.id === 'usn6_nds5').eligible, true, '24M/yr must be eligible for USN + 5% VAT');
+assert.equal(over20m.find((t) => t.id === 'usn6_nds5').inBracket, true, '24M/yr active bracket must be 5% VAT');
+
+// Регрессия #4: УСН 6% + НДС 5% и 7% — база УСН считается БЕЗ суммы предъявленного НДС (п. 1 ст. 346.15 НК РФ)
+const nds5Unit = calculateUnitEconomics({
+  marketplace: 'wb',
+  price: 1050,
+  cost: 300,
+  pack: 50,
+  commissionPct: 20,
+  drrPct: 0,
+  taxMode: 'usn6_nds5',
+});
+assert.equal(Math.round(nds5Unit.tax), 110, `Expected 110 ₽ tax on 1050 ₽ (50 VAT + 60 USN), got ${nds5Unit.tax}`);
+
+const nds7Unit = calculateUnitEconomics({
+  marketplace: 'wb',
+  price: 1070,
+  cost: 300,
+  pack: 50,
+  commissionPct: 20,
+  drrPct: 0,
+  taxMode: 'usn6_nds7',
+});
+assert.equal(Math.round(nds7Unit.tax), 130, `Expected 130 ₽ tax on 1070 ₽ (70 VAT + 60 USN), got ${nds7Unit.tax}`);
+
+// Регрессия #5: При выручке 300 млн ₽/год (25 млн/мес) лимит НДС 5% (272,5 млн) превышен → предлагается режим с НДС 7% (до 490,5 млн)
+const at300m = compareTaxRegimes({ monthlyRevenue: 25_000_000, monthlyCogs: 10_000_000, monthlyMpFees: 9_000_000 });
+assert.equal(at300m.find((t) => t.id === 'usn6_nds5').eligible, false, '300M/yr exceeds 272.5M 5% VAT limit');
+assert.equal(at300m.find((t) => t.id === 'usn15_nds5').eligible, false, '300M/yr exceeds 272.5M 5% VAT limit');
+assert.equal(at300m.find((t) => t.id === 'usn6_nds7').eligible, true, '300M/yr must be eligible for USN 6% + 7% VAT');
+assert.equal(at300m.find((t) => t.id === 'usn6_nds7').inBracket, true, '300M/yr active bracket must be 7% VAT');
+assert.equal(at300m.find((t) => t.id === 'usn15_nds7').eligible, true, '300M/yr must be eligible for USN 15% + 7% VAT');
+assert.equal(at300m.find((t) => t.id === 'usn15_nds7').inBracket, true, '300M/yr active bracket must be 7% VAT');
+
+// Свыше 490,5 млн ₽/год (например, 600 млн ₽/год) — лимит УСН полностью превышен
+const at600m = compareTaxRegimes({ monthlyRevenue: 50_000_000, monthlyCogs: 20_000_000, monthlyMpFees: 18_000_000 });
+assert.ok(at600m.every((t) => !t.eligible), '600M/yr exceeds 490.5M USN ceiling');
+
+// Регрессия #6: Страховые взносы ИП 1% — лимит 321 818 ₽ в 2026 г. + база «доходы минус расходы» на УСН 15%
+assert.equal(
+  Math.round(calcIpMonthlyContributions2026(100_000_000) * 12),
+  IP_FIXED_CONTRIB_2026 + IP_EXTRA_1PCT_MAX_2026,
+  'IP 1% contributions must be capped at 321 818 ₽/yr in 2026'
+);
+// На УСН 15% при выручке 1 млн/мес (12 млн/год) и расходах 950 тыс./мес (чистый доход 50 тыс./мес = 600 тыс./год):
+// Доп. взнос 1% = (600_000 - 300_000) * 0.01 = 3_000 ₽/год (250 ₽/мес), итого взносы = (57_390 + 3_000)/12 = 5_032.5 ₽/мес.
+// Минимальный налог УСН 1% с оборота = 10_000 ₽/мес (> 15% от (50_000 - 5_032.5) = 6_745.125 ₽).
+// Итого налог + взносы = Math.round(10_000 + 5_032.5) = 15_033 ₽/мес (а НЕ ~24 533 ₽/мес при ошибочном расчёте 1% с выручки!).
+const highExpUsn15 = compareTaxRegimes({ monthlyRevenue: 1_000_000, monthlyCogs: 500_000, monthlyMpFees: 450_000 }).find(
+  (t) => t.id === 'usn15'
+);
+assert.equal(highExpUsn15.tax, 15033, `Expected USN15 tax+contrib 15033 ₽/mo with net-income 1% base, got ${highExpUsn15.tax}`);
+
+// Регрессия #7: Подбор цены с ДРР 0% должен давать более низкую цену, чем с ДРР 10%
+const pfDrr0 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 20, buyoutPct: 85, drrPct: 0, taxMode: 'usn6' }, 25);
+const pfDrr10 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 20, buyoutPct: 85, drrPct: 10, taxMode: 'usn6' }, 25);
+assert.ok(pfDrr0.reachable && pfDrr10.reachable && pfDrr0.price < pfDrr10.price);
 
 console.log(`✓ Unit economics math, unreachable margin guard & 2026 tax limits: OK`);
 
@@ -201,6 +261,10 @@ for (const taxPage of ['taxes/index.html', 'ip-vs-samozanyatyy/index.html']) {
   assert.ok(txHtml.includes('20 млн'), `Missing 20M 2026 limit in ${taxPage}`);
   assert.ok(!txHtml.includes('60 млн'), `Outdated 60M limit still present in ${taxPage}`);
 }
+const builtAppJs = fs.readFileSync(path.join(DIST, 'assets', 'app.js'), 'utf8');
+assert.ok(builtAppJs.includes('function readNumInput'), 'readNumInput helper must be present in built app.js');
+assert.ok(!builtAppJs.includes("getElementById('pfDrr').value) || 10"), 'pfDrr 0% fallback bug still in app.js');
+assert.ok(!builtAppJs.includes("getElementById('pfDiscountShow').value) || 45"), 'pfDiscountShow 0% fallback bug still in app.js');
 
 const sitemap = fs.readFileSync(path.join(DIST, 'sitemap.xml'), 'utf8');
 assert.ok(

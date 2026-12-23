@@ -258,8 +258,13 @@ writePage(
                 <select id="cmpTax" class="select">
                   <option value="usn6">УСН Доходы 6%</option>
                   <option value="usn6_nds5">УСН 6% + НДС 5%</option>
+                  <option value="usn6_nds7">УСН 6% + НДС 7%</option>
                   <option value="usn15">УСН 15%</option>
+                  <option value="usn15_nds5">УСН 15% + НДС 5%</option>
+                  <option value="usn15_nds7">УСН 15% + НДС 7%</option>
                   <option value="npd4">НПД 4%</option>
+                  <option value="npd6">НПД 6%</option>
+                  <option value="none">Без налога</option>
                 </select>
               </div>
             </div>
@@ -314,7 +319,13 @@ writePage(
                 <select id="pfTax" class="select">
                   <option value="usn6">УСН 6%</option>
                   <option value="usn6_nds5">УСН 6% + НДС 5%</option>
+                  <option value="usn6_nds7">УСН 6% + НДС 7%</option>
                   <option value="usn15">УСН 15%</option>
+                  <option value="usn15_nds5">УСН 15% + НДС 5%</option>
+                  <option value="usn15_nds7">УСН 15% + НДС 7%</option>
+                  <option value="npd4">НПД 4%</option>
+                  <option value="npd6">НПД 6%</option>
+                  <option value="none">Без налога</option>
                 </select>
               </div>
             </div>
@@ -572,9 +583,9 @@ const defaultTaxes = compareTaxRegimes({ monthlyRevenue: 450000, monthlyCogs: 16
 writePage(
   'taxes/index.html',
   renderLayout({
-    title: 'Калькулятор налогов селлера WB и Ozon 2026 — УСН 6% vs УСН 15% vs НДС 5%',
+    title: 'Калькулятор налогов селлера WB и Ozon 2026 — УСН 6% vs УСН 15% vs НДС 5% / 7%',
     description:
-      'Сравните налоги для продавцов Wildberries и Ozon в 2026 году: УСН 6% с полной реализации (с вычетом взносов ИП), УСН 15% Доходы−Расходы, НДС 5% и НПД.',
+      'Сравните налоги для продавцов Wildberries и Ozon в 2026 году: УСН 6% и 15% (до 20 млн ₽ без НДС), УСН + НДС 5% (до 272,5 млн ₽), УСН + НДС 7% (до 490,5 млн ₽), взносы ИП 57 390 ₽ + 1% (макс. 321 818 ₽) и НПД.',
     canonicalPath: '/taxes/',
     activeNav: 'taxes',
     jsonLd: {
