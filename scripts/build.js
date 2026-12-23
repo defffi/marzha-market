@@ -613,14 +613,14 @@ writePage(
     bodyHtml: `
       <section class="calc-hero">
         <div class="container">
-          <span class="pill">Актуальные правила ФНС 2026 · Учёт страховых взносов ИП</span>
+          <span class="pill">Актуальные правила ФНС 2026–2027 · Налоговый доход без НДС + взносы ИП</span>
           <h1 class="mt-8">Калькулятор налогов селлера Wildberries и Ozon</h1>
-          <p class="muted mt-6">Узнайте, какой налоговый режим оставит больше чистой прибыли на вашем обороте с учётом правил расчёта с полной реализации и вычета взносов ИП.</p>
+          <p class="muted mt-6">Узнайте, какой налоговый режим оставит больше чистой прибыли с учётом правил расчёта налогового дохода без НДС, дохода прошлого года и вычета взносов ИП.</p>
 
           <div class="card pad mt-20 no-print">
             <div class="form-row-3">
               <div class="field">
-                <label class="label" for="txRev">Продажи покупателям в месяц, ₽</label>
+                <label class="label" for="txRev">Продажи покупателям в месяц (с НДС), ₽</label>
                 <input type="number" id="txRev" class="input" value="450000" step="10000" min="0">
               </div>
               <div class="field">
@@ -632,6 +632,46 @@ writePage(
                 <input type="number" id="txMp" class="input" value="155000" step="5000" min="0">
               </div>
             </div>
+            <div class="form-row-2 mt-10">
+              <div class="field">
+                <label class="label" for="txYear">Налоговый год (лимиты УСН и взносы ИП)</label>
+                <select id="txYear" class="select">
+                  <option value="2026" selected>2026 год (дефлятор 1,090 · лимит УСН 490,5 млн · взносы 57 390 ₽)</option>
+                  <option value="2027">2027 год (дефлятор 1,153 · лимит УСН 518,85 млн · взносы 61 154 ₽)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="txPrevRev">Доход за прошлый год (без НДС), ₽</label>
+                <input type="number" id="txPrevRev" class="input" min="0" step="100000" placeholder="необязательно (для проверки освобождения от НДС)">
+              </div>
+            </div>
+            <details class="adv-box mt-12">
+              <summary>Настроить лимиты ФНС и взносы ИП вручную (обновляемые параметры 2026–2027+)</summary>
+              <div class="form-row-3 mt-10">
+                <div class="field">
+                  <label class="label" for="txLimVatFree">Порог без НДС (ст. 145), ₽/год</label>
+                  <input type="number" id="txLimVatFree" class="input" value="20000000" min="0" step="1000000">
+                </div>
+                <div class="field">
+                  <label class="label" for="txLimNds5">Порог ставки НДС 5% (без НДС), ₽/год</label>
+                  <input type="number" id="txLimNds5" class="input" value="272500000" min="0" step="500000">
+                </div>
+                <div class="field">
+                  <label class="label" for="txLimUsnMax">Потолок УСН и НДС 7% (без НДС), ₽/год</label>
+                  <input type="number" id="txLimUsnMax" class="input" value="490500000" min="0" step="500000">
+                </div>
+              </div>
+              <div class="form-row-2 mt-10">
+                <div class="field">
+                  <label class="label" for="txIpFixed">Фиксированные взносы ИП за год, ₽</label>
+                  <input type="number" id="txIpFixed" class="input" value="57390" min="0" step="100">
+                </div>
+                <div class="field">
+                  <label class="label" for="txIpExtraMax">Максимум доп. взноса ИП 1% за год, ₽</label>
+                  <input type="number" id="txIpExtraMax" class="input" value="321818" min="0" step="100">
+                </div>
+              </div>
+            </details>
           </div>
 
           <div id="txWinnerBanner" class="winner-banner mt-16"></div>
@@ -725,7 +765,20 @@ writePage(
               </div>
               <div class="field">
                 <label class="label" for="ipExpensesPct">Закупка + комиссия + логистика, %</label>
-                <input type="number" id="ipExpensesPct" class="input" value="70" min="10" max="95">
+                <input type="number" id="ipExpensesPct" class="input" value="70" min="0" max="99">
+              </div>
+            </div>
+            <div class="form-row-2 mt-10">
+              <div class="field">
+                <label class="label" for="ipYear">Налоговый год</label>
+                <select id="ipYear" class="select">
+                  <option value="2026" selected>2026 год (УСН до 490,5 млн ₽ · взносы 57 390 ₽)</option>
+                  <option value="2027">2027 год (УСН до 518,85 млн ₽ · взносы 61 154 ₽)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="ipPrevRev">Доход за прошлый год (без НДС), ₽</label>
+                <input type="number" id="ipPrevRev" class="input" min="0" step="100000" placeholder="необязательно (0 — новый бизнес)">
               </div>
             </div>
           </div>

@@ -14,6 +14,7 @@ import {
   calcVolumeLiters,
   estimateLogistics,
   compareTaxRegimes,
+  TAX_YEAR_PRESETS,
 } from './calc-engine.js';
 
 const BOOT = window.__MM_BOOT__ || {};
@@ -756,18 +757,52 @@ function initWarehousesMode() {
   renderWh();
 }
 
-// ===== 5. КАЛЬКУЛЯТОР НАЛОГОВ СЕЛЛЕРА 2026 =====
+// ===== 5. КАЛЬКУЛЯТОР НАЛОГОВ СЕЛЛЕРА 2026–2027 =====
 function initTaxesMode() {
   const body = document.getElementById('txTableBody');
   if (!body) return;
+
+  function applyYearPresetToInputs(yr) {
+    const p = TAX_YEAR_PRESETS[Number(yr)] || TAX_YEAR_PRESETS[2026];
+    const set = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.value = val;
+    };
+    set('txLimVatFree', p.vatFreeLimit);
+    set('txLimNds5', p.nds5Limit);
+    set('txLimUsnMax', p.usnMaxLimit);
+    set('txIpFixed', p.ipFixedContrib);
+    set('txIpExtraMax', p.ipExtraMaxContrib);
+  }
 
   function renderTx() {
     const monthlyRevenue = Math.max(0, readNumInput('txRev', 0));
     const monthlyCogs = Math.max(0, readNumInput('txCogs', 0));
     const monthlyMpFees = Math.max(0, readNumInput('txMp', 0));
-    const annualRevenue = monthlyRevenue * 12;
+    const taxYear = Number(document.getElementById('txYear')?.value) || 2026;
+    const preset = TAX_YEAR_PRESETS[taxYear] || TAX_YEAR_PRESETS[2026];
 
-    const list = compareTaxRegimes({ monthlyRevenue, monthlyCogs, monthlyMpFees });
+    const prevRaw = String(document.getElementById('txPrevRev')?.value ?? '').trim();
+    const prevYearIncome = prevRaw === '' ? null : Math.max(0, Number(prevRaw) || 0);
+
+    const customLimits = {
+      vatFreeLimit: Math.max(0, readNumInput('txLimVatFree', preset.vatFreeLimit)),
+      nds5Limit: Math.max(0, readNumInput('txLimNds5', preset.nds5Limit)),
+      usnMaxLimit: Math.max(0, readNumInput('txLimUsnMax', preset.usnMaxLimit)),
+      ipFixedContrib: Math.max(0, readNumInput('txIpFixed', preset.ipFixedContrib)),
+      ipExtraMaxContrib: Math.max(0, readNumInput('txIpExtraMax', preset.ipExtraMaxContrib)),
+    };
+
+    const annualRevenue = monthlyRevenue * 12;
+    const list = compareTaxRegimes({
+      monthlyRevenue,
+      monthlyCogs,
+      monthlyMpFees,
+      taxYear,
+      prevYearIncome,
+      customLimits,
+    });
+
     const bracketRegimes = list
       .filter((t) => t.allowsResale && t.inBracket)
       .sort((a, b) => b.netProfit - a.netProfit);
@@ -779,33 +814,48 @@ function initTaxesMode() {
     const winner = activePool[0] || null;
     const runnerUp = activePool[1] || null;
     const banner = document.getElementById('txWinnerBanner');
+    const usnMaxMln = (customLimits.usnMaxLimit / 1_000_000).toLocaleString('ru-RU');
+    const nds7Row = list.find((t) => t.id === 'usn6_nds7');
+    const exVatAt7 = nds7Row ? nds7Row.taxIncomeAnnual : Math.round((annualRevenue * 100) / 107);
+
     if (banner) {
-      if (annualRevenue > 490_500_000) {
-        banner.textContent = `⚠️ Годовой оборот ${fmtRub(annualRevenue)} превышает максимальный лимит УСН в 2026 году (490,5 млн ₽/год) — необходим переход на ОСНО (НДС 22%).`;
-      } else if (winner && runnerUp) {
-        const saveMonth = Math.max(0, winner.netProfit - runnerUp.netProfit);
-        banner.textContent =
-          saveMonth > 0
-            ? `🏆 На обороте ${fmtRub(annualRevenue)}/год для ИП выгоднее всего «${winner.name}»: экономия +${fmtRub(saveMonth)}/мес (+${fmtRub(saveMonth * 12)} в год) по сравнению с «${runnerUp.name}»`
-            : `Оптимальный режим для ИП на обороте ${fmtRub(annualRevenue)}/год: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
-      } else if (winner) {
-        banner.textContent = `🏆 Оптимальный режим для ИП: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+      if (!winner) {
+        const reasonText =
+          prevYearIncome !== null && prevYearIncome > customLimits.usnMaxLimit
+            ? `Доход прошлого года без НДС (${fmtRub(prevYearIncome)}) превышает предельный лимит УСН ${taxYear} г. (${usnMaxMln} млн ₽)`
+            : `Даже за вычетом НДС 7% налоговый доход по КУДиР (${fmtRub(exVatAt7)}/год при продажах ${fmtRub(annualRevenue)}/год) превышает лимит УСН ${taxYear} г. (${usnMaxMln} млн ₽)`;
+        banner.textContent = `⚠️ ${reasonText} — необходим переход на ОСНО (НДС 22%).`;
+      } else {
+        const exVatNote =
+          winner.ndsRate > 0
+            ? ` (продажи с НДС ${fmtRub(annualRevenue)}/год → налоговый доход без НДС ${winner.ndsRate}%: ${fmtRub(winner.taxIncomeAnnual)}/год)`
+            : ` (оборот ${fmtRub(annualRevenue)}/год без НДС)`;
+        if (runnerUp) {
+          const saveMonth = Math.max(0, winner.netProfit - runnerUp.netProfit);
+          banner.textContent =
+            saveMonth > 0
+              ? `🏆 В ${taxYear} г.${exVatNote} выгоднее всего «${winner.name}»: экономия +${fmtRub(saveMonth)}/мес (+${fmtRub(saveMonth * 12)} в год) по сравнению с «${runnerUp.name}»`
+              : `Оптимальный режим в ${taxYear} г.${exVatNote}: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+        } else {
+          banner.textContent = `🏆 Оптимальный режим в ${taxYear} г.${exVatNote}: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
+        }
       }
     }
 
     body.innerHTML = list
       .map((t) => {
         const isBest = winner && t.id === winner.id;
-        const limitMln = Number.isFinite(t.maxAnnualRev)
-          ? (t.maxAnnualRev / 1_000_000).toLocaleString('ru-RU')
-          : '';
+        const exVatLine =
+          t.ndsRate > 0 && annualRevenue > 0
+            ? `<div class="small muted">Налоговый доход по КУДиР без НДС ${t.ndsRate}%: <strong>${fmtRub(t.taxIncomeAnnual)}/год</strong> (НДС: ${fmtRub(t.ndsAnnual)}/год)</div>`
+            : '';
         const warn = !t.eligible
-          ? ` · превышен лимит ${limitMln} млн ₽/год!`
+          ? ` · ${t.ineligibleReason || 'превышен лимит!'}`
           : t.allowsResale && !t.inBracket
-          ? ' · справочно для более высокого оборота'
+          ? ' · справочно для более высокого порога НДС'
           : '';
         return `<tr style="${isBest ? 'background:#ecfdf5;' : !t.eligible ? 'opacity:0.5;' : ''}">
-          <td><strong>${isBest ? '🏆 ' : ''}${t.name}</strong><div class="small muted">${t.note}${warn}</div></td>
+          <td><strong>${isBest ? '🏆 ' : ''}${t.name}</strong><div class="small muted">${t.note}${warn}</div>${exVatLine}</td>
           <td class="num">${fmtRub(t.tax)}</td>
           <td class="num">${t.effRate}%</td>
           <td class="num"><strong style="color:${t.netProfit >= 0 ? '#059669' : '#dc2626'}">${fmtRub(t.netProfit)}</strong></td>
@@ -815,7 +865,22 @@ function initTaxesMode() {
       .join('');
   }
 
-  ['txRev', 'txCogs', 'txMp'].forEach((id) => {
+  document.getElementById('txYear')?.addEventListener('change', (e) => {
+    applyYearPresetToInputs(e.target.value);
+    renderTx();
+  });
+
+  [
+    'txRev',
+    'txCogs',
+    'txMp',
+    'txPrevRev',
+    'txLimVatFree',
+    'txLimNds5',
+    'txLimUsnMax',
+    'txIpFixed',
+    'txIpExtraMax',
+  ].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', renderTx);
   });
   renderTx();
@@ -830,12 +895,19 @@ function initIpVsNpdMode() {
     const origin = document.getElementById('ipOrigin').value;
     const rev = Math.max(0, readNumInput('ipMonthlyRev', 300000));
     const expPct = Math.max(0, Math.min(99, readNumInput('ipExpensesPct', 70)));
+    const taxYear = Number(document.getElementById('ipYear')?.value) || 2026;
+    const preset = TAX_YEAR_PRESETS[taxYear] || TAX_YEAR_PRESETS[2026];
+    const prevRaw = String(document.getElementById('ipPrevRev')?.value ?? '').trim();
+    const prevYearIncome = prevRaw === '' ? null : Math.max(0, Number(prevRaw) || 0);
+
     const annualRev = rev * 12;
     const totalExp = Math.round(rev * (expPct / 100));
     const list = compareTaxRegimes({
       monthlyRevenue: rev,
       monthlyCogs: Math.round(totalExp * 0.5),
       monthlyMpFees: Math.round(totalExp * 0.5),
+      taxYear,
+      prevYearIncome,
     });
 
     const bracketIp = list
@@ -849,19 +921,24 @@ function initIpVsNpdMode() {
     const secondIp = activeIpPool[1] || null;
     const npd = list.find((t) => t.id === 'npd4');
 
-    const vatRegimeNote =
-      annualRev > 490_500_000
-        ? ` При обороте ${fmtRub(annualRev)}/год превышен потолок УСН (490,5 млн ₽) — требуется ОСНО (НДС 22%).`
-        : annualRev > 272_500_000
-        ? ` При обороте ${fmtRub(annualRev)}/год (свыше 272,5 млн ₽) применяется УСН со ставкой НДС 7% — рекомендуем «${bestIp?.name || 'УСН + НДС 7%'}».`
-        : annualRev > 20_000_000
-        ? ` При обороте ${fmtRub(annualRev)}/год превышен порог освобождения от НДС в 2026 г. (20 млн ₽) — УСН без НДС недоступна, оптимален режим «${bestIp?.name || 'УСН + НДС 5%'}».`
-        : bestIp
-        ? ` Оптимальный режим без НДС (до 20 млн ₽/год): «${bestIp.name}».`
-        : '';
+    const vatFreeMln = (preset.vatFreeLimit / 1_000_000).toLocaleString('ru-RU');
+    const nds5Mln = (preset.nds5Limit / 1_000_000).toLocaleString('ru-RU');
+    const usnMaxMln = (preset.usnMaxLimit / 1_000_000).toLocaleString('ru-RU');
+    const exVatAt7 = Math.round((annualRev * 100) / 107);
 
-    if (annualRev > 490_500_000) {
-      verdict.textContent = `⚠️ Годовой оборот ${fmtRub(annualRev)} превышает максимальный лимит УСН в 2026 году (490,5 млн ₽/год) — ни самозанятость, ни УСН недоступны, требуется ИП или ООО на ОСНО (НДС 22%).`;
+    let vatRegimeNote = '';
+    if (!bestIp) {
+      vatRegimeNote = ` Налоговый доход без НДС (${fmtRub(exVatAt7)}/год) или доход прошлого года превышает потолок УСН ${taxYear} г. (${usnMaxMln} млн ₽) — требуется ОСНО (НДС 22%).`;
+    } else if (bestIp.ndsRate === 7) {
+      vatRegimeNote = ` При продажах ${fmtRub(annualRev)}/год налоговый доход без НДС составляет ${fmtRub(bestIp.taxIncomeAnnual)}/год (диапазон ${nds5Mln}–${usnMaxMln} млн ₽ в ${taxYear} г.) — применяется УСН с НДС 7%, рекомендуем «${bestIp.name}».`;
+    } else if (bestIp.ndsRate === 5) {
+      vatRegimeNote = ` Налоговый доход без НДС (${fmtRub(bestIp.taxIncomeAnnual)}/год${prevYearIncome ? `, прошлый год ${fmtRub(prevYearIncome)}` : ''}) превышает порог освобождения от НДС (${vatFreeMln} млн ₽ в ${taxYear} г.) — УСН без НДС недоступна, оптимален режим «${bestIp.name}».`;
+    } else {
+      vatRegimeNote = ` Оптимальный режим без НДС в ${taxYear} г. (до ${vatFreeMln} млн ₽/год): «${bestIp.name}».`;
+    }
+
+    if (!bestIp) {
+      verdict.textContent = `⚠️ Налоговый доход без НДС превышает максимальный лимит УСН в ${taxYear} году (${usnMaxMln} млн ₽/год) — ни самозанятость, ни УСН недоступны, требуется ИП или ООО на ОСНО (НДС 22%).`;
     } else if (origin === 'resale') {
       verdict.textContent =
         `⚠️ Для перепродажи закупленных товаров самозанятость (НПД) запрещена законом 422-ФЗ — нужен статус ИП.${vatRegimeNote}`;
@@ -878,9 +955,13 @@ function initIpVsNpdMode() {
 
     const summaryEl = document.getElementById('ipMathSummary');
     if (summaryEl) {
-      if (annualRev > 490_500_000) {
-        summaryEl.innerHTML = `<div class="small muted">На обороте <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год) лимит УСН 2026 года (490,5 млн ₽) превышен — расчёт ведётся по общей системе налогообложения (ОСНО, НДС 22%).</div>`;
-      } else if (bestIp) {
+      if (!bestIp) {
+        summaryEl.innerHTML = `<div class="small muted">При продажах <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год; доход без НДС 7% — <strong>${fmtRub(exVatAt7)}/год</strong>) лимит УСН ${taxYear} года (${usnMaxMln} млн ₽) превышен — расчёт ведётся по общей системе налогообложения (ОСНО, НДС 22%).</div>`;
+      } else {
+        const exVatInfo =
+          bestIp.ndsRate > 0
+            ? ` (налоговый доход без НДС ${bestIp.ndsRate}% — <strong>${fmtRub(bestIp.taxIncomeAnnual)}/год</strong>)`
+            : '';
         const altNote = secondIp
           ? ` (на альтернативном режиме «${secondIp.name}» налог + взносы составят ${fmtRub(secondIp.tax)}/мес, чистыми ${fmtRub(secondIp.netProfit)}/мес)`
           : '';
@@ -890,13 +971,14 @@ function initIpVsNpdMode() {
             : annualRev > 2_400_000
             ? ' (НПД 4% недоступен свыше 2,4 млн ₽/год)'
             : '';
-        summaryEl.innerHTML = `<div class="small muted">На вашем обороте <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год) при расходах ${expPct}% оптимален режим <strong>${bestIp.name}</strong>: налог + взносы ИП составят <strong>${fmtRub(bestIp.tax)}/мес</strong>, чистыми <strong>${fmtRub(bestIp.netProfit)}/мес</strong>${altNote}${npdNote}.</div>`;
+        summaryEl.innerHTML = `<div class="small muted">В ${taxYear} г. на обороте <strong>${fmtRub(rev)}/мес</strong> (${fmtRub(annualRev)}/год)${exVatInfo} при расходах ${expPct}% оптимален режим <strong>${bestIp.name}</strong>: налог + взносы ИП составят <strong>${fmtRub(bestIp.tax)}/мес</strong>, чистыми <strong>${fmtRub(bestIp.netProfit)}/мес</strong>${altNote}${npdNote}.</div>`;
       }
     }
   }
 
-  ['ipOrigin', 'ipMonthlyRev', 'ipExpensesPct'].forEach((id) => {
+  ['ipOrigin', 'ipMonthlyRev', 'ipExpensesPct', 'ipYear', 'ipPrevRev'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', renderIp);
+    document.getElementById(id)?.addEventListener('change', renderIp);
   });
   renderIp();
 }

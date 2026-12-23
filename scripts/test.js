@@ -188,6 +188,127 @@ const pfDrr0 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commi
 const pfDrr10 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 20, buyoutPct: 85, drrPct: 10, taxMode: 'usn6' }, 25);
 assert.ok(pfDrr0.reachable && pfDrr10.reachable && pfDrr0.price < pfDrr10.price);
 
+// Регрессия #8: Ozon Бытовая химия FBO УСН 15% цель 25% — не должна срываться в null на ступеньке округления последней мили (1593 ₽ -> 25,003%)
+const bytHimiya = CATEGORIES.find((c) => c.slug === 'bytovaya-himiya-stirka');
+const ozonHimiya25 = solveMarginTarget(
+  {
+    marketplace: 'ozon',
+    scheme: 'fbo',
+    cost: bytHimiya.defaults.cost,
+    pack: bytHimiya.defaults.pack,
+    buyoutPct: bytHimiya.buyoutPct,
+    drrPct: bytHimiya.defaults.drr,
+    storageDays: bytHimiya.defaults.days,
+    commissionPct: bytHimiya.ozonCommFbo,
+    l: bytHimiya.defaults.l,
+    w: bytHimiya.defaults.w,
+    h: bytHimiya.defaults.h,
+    taxMode: 'usn15',
+  },
+  25
+);
+assert.equal(ozonHimiya25.reachable, true, 'Ozon bytovaya-himiya USN15 25% target must be reachable');
+assert.equal(ozonHimiya25.price, 1593, `Expected exact minimal price 1593 ₽, got ${ozonHimiya25.price}`);
+
+// Полный стресс-тест 8 100 сценариев подбора цены (50 категорий × 2 МП × 9 налоговых режимов × 9 целей маржи)
+{
+  const taxModes = ['usn6', 'usn6_nds5', 'usn6_nds7', 'usn15', 'usn15_nds5', 'usn15_nds7', 'npd4', 'npd6', 'none'];
+  const targetMargins = [5, 10, 15, 20, 25, 30, 40, 50, 70];
+  let checkedScenarios = 0;
+
+  for (const cat of CATEGORIES) {
+    for (const mp of ['wb', 'ozon']) {
+      for (const scheme of ['fbo', 'fbs']) {
+        for (const taxMode of taxModes) {
+          const baseInput = {
+            marketplace: mp,
+            scheme,
+            cost: cat.defaults.cost,
+            pack: cat.defaults.pack,
+            buyoutPct: cat.buyoutPct,
+            drrPct: cat.defaults.drr,
+            storageDays: cat.defaults.days,
+            commissionPct:
+              mp === 'ozon'
+                ? scheme === 'fbs'
+                  ? cat.ozonCommFbs
+                  : cat.ozonCommFbo
+                : scheme === 'fbs'
+                ? cat.wbCommFbs
+                : cat.wbCommFbo,
+            l: cat.defaults.l,
+            w: cat.defaults.w,
+            h: cat.defaults.h,
+            taxMode,
+          };
+          const hardCap = Math.max(5_000_000, (Number(baseInput.cost) || 500) * 1000);
+          for (const tm of targetMargins) {
+            const solved = solveMarginTarget(baseInput, tm);
+            checkedScenarios += 1;
+            if (solved.reachable) {
+              assert.ok(Number.isInteger(solved.price) && solved.price >= 1);
+              const atPrice = calculateUnitEconomics({ ...baseInput, price: solved.price });
+              assert.ok(
+                atPrice.marginPct >= tm - 1e-6 && atPrice.netProfit > 0,
+                `Scenario ${cat.slug}/${mp}/${scheme}/${taxMode}/target=${tm}% failed at solved price=${solved.price}: got margin ${atPrice.marginPct}%`
+              );
+              if (solved.price > 1) {
+                const below = calculateUnitEconomics({ ...baseInput, price: solved.price - 1 });
+                assert.ok(
+                  below.marginPct < tm || below.netProfit <= 0,
+                  `Solved price ${solved.price} is not minimal for ${cat.slug}/${mp}/${scheme}/${taxMode}/target=${tm}%`
+                );
+              }
+            } else {
+              const atCap = calculateUnitEconomics({ ...baseInput, price: hardCap });
+              assert.ok(
+                atCap.marginPct < tm || atCap.netProfit <= 0,
+                `False unreachable on ${cat.slug}/${mp}/${scheme}/${taxMode}/target=${tm}% (at hardCap margin=${atCap.marginPct}%)`
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+  console.log(`✓ Price solver exhaustive stress test (${checkedScenarios} scenarios, 0 false negatives, exact min integer): OK`);
+}
+
+// Регрессия #9: При продажах 500 млн ₽/год с НДС 7% налоговый доход без НДС = 467,29 млн ₽ (<= 490,5 млн ₽) → УСН + НДС 7% доступна (НЕ ОСНО!)
+{
+  const at500mGross = compareTaxRegimes({
+    monthlyRevenue: 500_000_000 / 12,
+    monthlyCogs: 200_000_000 / 12,
+    monthlyMpFees: 170_000_000 / 12,
+    taxYear: 2026,
+  });
+  const nds7_6 = at500mGross.find((t) => t.id === 'usn6_nds7');
+  const nds7_15 = at500mGross.find((t) => t.id === 'usn15_nds7');
+  assert.equal(nds7_6.taxIncomeAnnual, 467289720, `Expected ex-VAT income 467 289 720 ₽, got ${nds7_6.taxIncomeAnnual}`);
+  assert.equal(nds7_6.eligible, true, '500M gross with 7% VAT (=467.29M ex-VAT) must stay eligible for USN in 2026');
+  assert.equal(nds7_6.inBracket, true);
+  assert.equal(nds7_15.eligible, true);
+  assert.equal(nds7_15.inBracket, true);
+
+  // Доход прошлого года без НДС > 20 млн ₽ (например 25 млн ₽) лишает освобождения от НДС даже при текущих продажах 12 млн ₽/год
+  const withPrev25m = compareTaxRegimes({
+    monthlyRevenue: 1_000_000,
+    monthlyCogs: 400_000,
+    monthlyMpFees: 350_000,
+    taxYear: 2026,
+    prevYearIncome: 25_000_000,
+  });
+  assert.equal(withPrev25m.find((t) => t.id === 'usn6').eligible, false);
+  assert.equal(withPrev25m.find((t) => t.id === 'usn6_nds5').inBracket, true);
+
+  // 2027 год (дефлятор 1,153 -> лимит УСН 518,85 млн ₽ без НДС): при продажах 530 млн ₽ с НДС 7% (доход без НДС 495,33 млн ₽)
+  // в 2026 году лимит 490,5 млн превышен, а в 2027 году (лимит 518,85 млн) — УСН + НДС 7% доступна!
+  const at530m_2026 = compareTaxRegimes({ monthlyRevenue: 530_000_000 / 12, taxYear: 2026 });
+  const at530m_2027 = compareTaxRegimes({ monthlyRevenue: 530_000_000 / 12, taxYear: 2027 });
+  assert.equal(at530m_2026.find((t) => t.id === 'usn6_nds7').eligible, false);
+  assert.equal(at530m_2027.find((t) => t.id === 'usn6_nds7').eligible, true);
+}
+
 console.log(`✓ Unit economics math, unreachable margin guard & 2026 tax limits: OK`);
 
 // 2. Сборка статики и проверка всех файлов

@@ -24,10 +24,43 @@ export const WAREHOUSES = [
 export const IP_FIXED_CONTRIB_2026 = 57_390; // Фиксированные взносы ИП «за себя» в 2026 г. (пп. 1 п. 1.2 ст. 430 НК РФ)
 export const IP_EXTRA_1PCT_MAX_2026 = 321_818; // Максимум доп. взноса ИП 1% свыше 300 тыс. ₽ в 2026 г. (пп. 2 п. 1.2 ст. 430 НК РФ)
 
-export function calcIpMonthlyContributions2026(annualContribBase) {
+export const TAX_YEAR_PRESETS = {
+  2026: {
+    year: 2026,
+    deflator: 1.09,
+    vatFreeLimit: 20_000_000, // ст. 145 НК РФ (налоговый доход без НДС)
+    nds5Limit: 272_500_000, // 250 млн × 1,090 (п. 8 ст. 164 НК РФ, доход без НДС)
+    usnMaxLimit: 490_500_000, // 450 млн × 1,090 (п. 4 ст. 346.13 НК РФ, доход без НДС)
+    npdLimit: 2_400_000,
+    ipFixedContrib: 57_390,
+    ipExtraMaxContrib: 321_818,
+  },
+  2027: {
+    year: 2027,
+    deflator: 1.153, // Приказ Минэкономразвития России от 21.10.2026 № 732
+    vatFreeLimit: 20_000_000, // ст. 145 НК РФ (сохранён на уровне 20 млн ₽ по 228-ФЗ)
+    nds5Limit: 288_250_000, // 250 млн × 1,153 (доход без НДС)
+    usnMaxLimit: 518_850_000, // 450 млн × 1,153 (доход без НДС)
+    npdLimit: 2_400_000,
+    ipFixedContrib: 61_154, // пп. 1 п. 1.2 ст. 430 НК РФ (2027 г.)
+    ipExtraMaxContrib: 342_923, // пп. 2 п. 1.2 ст. 430 НК РФ (2027 г.)
+  },
+};
+
+export function calcIpMonthlyContributions(
+  annualContribBase,
+  { fixedContrib = IP_FIXED_CONTRIB_2026, extraMaxContrib = IP_EXTRA_1PCT_MAX_2026 } = {}
+) {
   const base = Math.max(0, Number(annualContribBase) || 0);
-  const extraAnnual = Math.min(IP_EXTRA_1PCT_MAX_2026, Math.max(0, (base - 300_000) * 0.01));
-  return (IP_FIXED_CONTRIB_2026 + extraAnnual) / 12;
+  const extraAnnual = Math.min(extraMaxContrib, Math.max(0, (base - 300_000) * 0.01));
+  return (fixedContrib + extraAnnual) / 12;
+}
+
+export function calcIpMonthlyContributions2026(annualContribBase) {
+  return calcIpMonthlyContributions(annualContribBase, {
+    fixedContrib: IP_FIXED_CONTRIB_2026,
+    extraMaxContrib: IP_EXTRA_1PCT_MAX_2026,
+  });
 }
 
 export function calcPerUnitTax(taxMode, price, preTaxProfit) {
@@ -87,6 +120,7 @@ export function estimateLogistics({
   volumeLiters = 1,
   price = 1500,
   warehouseCoef = 1,
+  smoothLastMileFloor = false,
 }) {
   const extraLiters = Math.max(0, Math.ceil(volumeLiters) - 1);
   const coef = Math.max(0.5, Number(warehouseCoef) || 1);
@@ -95,7 +129,10 @@ export function estimateLogistics({
     const base = scheme === 'fbs' ? 80 : 68;
     const perLiter = scheme === 'fbs' ? 16 : 15;
     const deliveryBase = Math.round((base + extraLiters * perLiter) * coef);
-    const lastMile = Math.round(Math.min(500, Math.max(20, (Number(price) || 0) * 0.055)));
+    const rawLastMile = Math.min(500, Math.max(20, (Number(price) || 0) * 0.055));
+    const lastMile = smoothLastMileFloor
+      ? Math.min(500, Math.max(19.5, (Number(price) || 0) * 0.055 - 0.5))
+      : Math.round(rawLastMile);
     const returnCost = scheme === 'fbs' ? 70 : 60;
     const storagePerDay = Number((volumeLiters * 0.12).toFixed(2));
     return {
@@ -214,41 +251,79 @@ export function calculateUnitEconomics(input) {
 }
 
 export function solvePriceForTarget(baseInput, predicate) {
-  let lo = 10;
-  let hi = Math.max(50_000, (Number(baseInput.cost) || 500) * 30);
   const hardCap = Math.max(5_000_000, (Number(baseInput.cost) || 500) * 1000);
+  if (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: hardCap }))) {
+    return null;
+  }
 
-  while (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: hi })) && hi < hardCap) {
+  // 1. Сначала находим строгую монотонную нижнюю границу цены (без ступенек Math.round последней мили Ozon),
+  // чтобы гарантированно не пропустить минимальную целую цену ни на одном округлении.
+  let lo = 1;
+  let hi = Math.max(10_000, (Number(baseInput.cost) || 500) * 10);
+  while (
+    hi < hardCap &&
+    !predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: hi }, true))
+  ) {
     lo = hi;
     hi = Math.min(hardCap, hi * 2);
   }
 
-  if (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: hi }))) {
-    return null;
-  }
-
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
-    const res = calculateUnitEconomicsWithoutSolver({ ...baseInput, price: mid });
+    const res = calculateUnitEconomicsWithoutSolver({ ...baseInput, price: mid }, true);
     if (predicate(res)) {
       hi = mid;
     } else {
       lo = mid;
     }
   }
-  const solved = Math.ceil(hi);
-  return predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: solved })) ? solved : null;
+
+  const startInt = Math.max(1, Math.floor(hi));
+
+  // 2. В зоне действия ступенчатого округления последней мили Ozon (до 9 120 ₽, после чего 5.5% упирается в потолок 500 ₽)
+  // последовательно проверяем целые цены вверх от нижней границы и возвращаем ПЕРВУЮ подходящую целую цену.
+  const stepZoneEnd = Math.min(hardCap, Math.max(startInt + 250, 9120));
+  if (startInt <= stepZoneEnd) {
+    for (let p = startInt; p <= stepZoneEnd; p++) {
+      if (predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: p }, false))) {
+        return p;
+      }
+    }
+  }
+
+  // 3. Свыше 9 120 ₽ последняя миля фиксирована (500 ₽), функция строго монотонна — точный целочисленный бинарный поиск.
+  let intLo = Math.max(startInt, stepZoneEnd);
+  let intHi = hardCap;
+  if (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: intHi }, false))) {
+    return null;
+  }
+  while (intLo < intHi) {
+    const mid = Math.floor((intLo + intHi) / 2);
+    if (predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: mid }, false))) {
+      intHi = mid;
+    } else {
+      intLo = mid + 1;
+    }
+  }
+  return predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: intLo }, false))
+    ? intLo
+    : null;
+}
+
+function getRawAsymptoticMargin(baseInput) {
+  const probePrice = Math.max(1_000_000_000, (Number(baseInput.cost) || 500) * 1_000_000);
+  return calculateUnitEconomicsWithoutSolver({ ...baseInput, price: probePrice }, false).marginPct;
 }
 
 export function getMaxAchievableMargin(baseInput) {
-  const probePrice = Math.max(50_000_000, (Number(baseInput.cost) || 500) * 50_000);
-  const asym = calculateUnitEconomicsWithoutSolver({ ...baseInput, price: probePrice });
-  return Number(Math.min(99.9, asym.marginPct).toFixed(1));
+  const raw = getRawAsymptoticMargin(baseInput);
+  return Number(Math.min(99.9, raw).toFixed(1));
 }
 
 export function solveMarginTarget(baseInput, targetMarginPct = 25) {
-  const maxMarginPct = getMaxAchievableMargin(baseInput);
-  if (targetMarginPct >= maxMarginPct - 0.05) {
+  const rawMax = getRawAsymptoticMargin(baseInput);
+  const maxMarginPct = Number(Math.min(99.9, rawMax).toFixed(1));
+  if (targetMarginPct >= rawMax - 1e-6) {
     return { reachable: false, price: null, maxMarginPct, actualMarginPct: null };
   }
   const price = solvePriceForTarget(
@@ -258,8 +333,8 @@ export function solveMarginTarget(baseInput, targetMarginPct = 25) {
   if (price === null) {
     return { reachable: false, price: null, maxMarginPct, actualMarginPct: null };
   }
-  const check = calculateUnitEconomicsWithoutSolver({ ...baseInput, price });
-  if (check.marginPct < targetMarginPct - 0.05) {
+  const check = calculateUnitEconomicsWithoutSolver({ ...baseInput, price }, false);
+  if (check.marginPct < targetMarginPct - 1e-6) {
     return { reachable: false, price: null, maxMarginPct, actualMarginPct: null };
   }
   return {
@@ -270,7 +345,7 @@ export function solveMarginTarget(baseInput, targetMarginPct = 25) {
   };
 }
 
-function calculateUnitEconomicsWithoutSolver(input) {
+function calculateUnitEconomicsWithoutSolver(input, smoothLastMileFloor = false) {
   const marketplace = input.marketplace === 'ozon' ? 'ozon' : 'wb';
   const scheme = input.scheme === 'fbs' ? 'fbs' : 'fbo';
   const price = Math.max(0, Number(input.price) || 0);
@@ -288,7 +363,14 @@ function calculateUnitEconomicsWithoutSolver(input) {
   const taxMode = input.taxMode || 'usn6';
 
   const volumeLiters = calcVolumeLiters(input.l ?? 20, input.w ?? 15, input.h ?? 8);
-  const autoLog = estimateLogistics({ marketplace, scheme, volumeLiters, price, warehouseCoef });
+  const autoLog = estimateLogistics({
+    marketplace,
+    scheme,
+    volumeLiters,
+    price,
+    warehouseCoef,
+    smoothLastMileFloor,
+  });
   const deliveryToClient =
     input.customDelivery !== undefined && input.customDelivery !== '' && input.customDelivery !== null
       ? Math.max(0, Number(input.customDelivery) || 0)
@@ -320,26 +402,100 @@ export function findPriceForProfit(baseInput, targetProfitRub = 400) {
 }
 
 /**
- * Сравнение налоговых режимов селлера на месячном/годовом обороте (правила ФНС 2026 г.):
- * - Освобождение от НДС на УСН — до 20 млн ₽/год
- * - Ставка НДС 5% на УСН — от 20 до 272,5 млн ₽/год
- * - Ставка НДС 7% на УСН — от 272,5 до 490,5 млн ₽/год (свыше 490,5 млн ₽ — ОСНО)
- * - Взносы ИП 2026: фикс. 57 390 ₽/год + 1% свыше 300 000 ₽ (не более 321 818 ₽/год);
- *   на УСН «Доходы» база 1% — доходы без НДС, на УСН «Доходы − Расходы» — доходы (без НДС) за вычетом расходов.
+ * Сравнение налоговых режимов селлера на месячном/годовом обороте (правила ФНС 2026–2027 гг.):
+ * - С лимитами УСН (20 млн / 272,5 млн / 490,5 млн ₽ в 2026 г.; 20 млн / 288,25 млн / 518,85 млн ₽ в 2027 г.)
+ *   по п. 1 ст. 346.15 и п. 1 ст. 248 НК РФ сравнивается НАЛОГОВЫЙ ДОХОД БЕЗ НДС (а также доход прошлого года без НДС).
+ * - Взносы ИП: в 2026 г. фикс. 57 390 ₽ + 1% (макс. 321 818 ₽); в 2027 г. фикс. 61 154 ₽ + 1% (макс. 342 923 ₽).
  */
-export function compareTaxRegimes({ monthlyRevenue = 450000, monthlyCogs = 160000, monthlyMpFees = 155000 }) {
+export function compareTaxRegimes({
+  monthlyRevenue = 450000,
+  monthlyCogs = 160000,
+  monthlyMpFees = 155000,
+  taxYear = 2026,
+  prevYearIncome = null,
+  customLimits = null,
+} = {}) {
+  const preset = TAX_YEAR_PRESETS[Number(taxYear)] || TAX_YEAR_PRESETS[2026];
+  const limits = {
+    ...preset,
+    ...(customLimits || {}),
+  };
+
   const rev = Math.max(0, Number(monthlyRevenue) || 0);
   const cogs = Math.max(0, Number(monthlyCogs) || 0);
   const mp = Math.max(0, Number(monthlyMpFees) || 0);
   const preTax = rev - cogs - mp;
-  const annualRev = rev * 12;
+  const annualGrossSales = rev * 12;
 
-  const calc = (id, name, note, taxFn, { allowsResale = true, minAnnualRev = 0, maxAnnualRev = Infinity } = {}) => {
-    const rawTax = Math.max(0, Math.round(taxFn()));
+  const hasPrevYear =
+    prevYearIncome !== null && prevYearIncome !== undefined && String(prevYearIncome).trim() !== '';
+  const prevExVat = hasPrevYear ? Math.max(0, Number(prevYearIncome) || 0) : null;
+
+  const contribOpts = {
+    fixedContrib: Math.max(0, Number(limits.ipFixedContrib ?? preset.ipFixedContrib)),
+    extraMaxContrib: Math.max(0, Number(limits.ipExtraMaxContrib ?? preset.ipExtraMaxContrib)),
+  };
+
+  const vatFreeMln = (limits.vatFreeLimit / 1_000_000).toLocaleString('ru-RU');
+  const nds5Mln = (limits.nds5Limit / 1_000_000).toLocaleString('ru-RU');
+  const usnMaxMln = (limits.usnMaxLimit / 1_000_000).toLocaleString('ru-RU');
+  const fixedStr = Math.round(contribOpts.fixedContrib).toLocaleString('ru-RU');
+  const extraMaxStr = Math.round(contribOpts.extraMaxContrib).toLocaleString('ru-RU');
+
+  // Проверяем доступность каждого диапазона УСН по налоговому доходу БЕЗ НДС (текущего и прошлого года)
+  const exVatAnnual5 = (rev - (rev * 5) / 105) * 12;
+  const exVatAnnual7 = (rev - (rev * 7) / 107) * 12;
+
+  const eligibleVatFree =
+    annualGrossSales <= limits.vatFreeLimit && (prevExVat === null || prevExVat <= limits.vatFreeLimit);
+  const eligibleNds5 =
+    exVatAnnual5 <= limits.nds5Limit && (prevExVat === null || prevExVat <= limits.nds5Limit);
+  const eligibleNds7 =
+    exVatAnnual7 <= limits.usnMaxLimit && (prevExVat === null || prevExVat <= limits.usnMaxLimit);
+
+  const activeTier = eligibleVatFree ? 'vat_free' : eligibleNds5 ? 'nds5' : eligibleNds7 ? 'nds7' : 'osno';
+
+  const makeReason = (currExVat, limitVal, limitLabel) => {
+    if (prevExVat !== null && prevExVat > limitVal) {
+      return `доход прошлого года без НДС превысил ${limitLabel} млн ₽`;
+    }
+    if (currExVat > limitVal) {
+      return `доход без НДС превысил ${limitLabel} млн ₽/год`;
+    }
+    return '';
+  };
+
+  const buildRow = ({
+    id,
+    name,
+    note,
+    taxFn,
+    ndsRate = 0,
+    tier,
+    maxAnnualRev,
+    limitLabel,
+    allowsResale = true,
+  }) => {
+    const ndsMonthly = ndsRate > 0 ? (rev * ndsRate) / (100 + ndsRate) : 0;
+    const taxIncomeAnnual = Math.round((rev - ndsMonthly) * 12);
+    const rawTax = Math.max(0, Math.round(taxFn(ndsMonthly)));
     const net = Math.round(preTax - rawTax);
     const effRate = rev > 0 ? Number(((rawTax / rev) * 100).toFixed(1)) : 0;
-    const eligible = annualRev <= maxAnnualRev;
-    const inBracket = annualRev > minAnnualRev && annualRev <= maxAnnualRev;
+    const eligible =
+      tier === 'npd'
+        ? annualGrossSales <= maxAnnualRev
+        : tier === 'vat_free'
+        ? eligibleVatFree
+        : tier === 'nds5'
+        ? eligibleNds5
+        : eligibleNds7;
+    const inBracket = allowsResale && tier === activeTier;
+    const ineligibleReason = !eligible
+      ? tier === 'npd'
+        ? 'превышен лимит 2,4 млн ₽/год'
+        : makeReason((rev - ndsMonthly) * 12, maxAnnualRev, limitLabel)
+      : '';
+
     return {
       id,
       name,
@@ -349,91 +505,112 @@ export function compareTaxRegimes({ monthlyRevenue = 450000, monthlyCogs = 16000
       effRate,
       allowsResale,
       eligible,
-      inBracket: minAnnualRev === 0 ? annualRev <= maxAnnualRev : inBracket,
+      inBracket,
       maxAnnualRev,
+      ndsRate,
+      taxIncomeAnnual,
+      ndsAnnual: Math.round(ndsMonthly * 12),
+      ineligibleReason,
+      taxYear: limits.year,
+      usnMaxLimit: limits.usnMaxLimit,
     };
   };
 
   return [
-    calc(
-      'usn6',
-      'ИП · УСН «Доходы» 6% (без НДС)',
-      'До 20 млн ₽/год в 2026 г. — без НДС; налог уменьшается на взносы ИП (57 390 ₽ + 1%, лимит 1% — 321 818 ₽/год)',
-      () => {
-        const ipContrib = calcIpMonthlyContributions2026(annualRev);
+    buildRow({
+      id: 'usn6',
+      name: 'ИП · УСН «Доходы» 6% (без НДС)',
+      note: `До ${vatFreeMln} млн ₽/год в ${limits.year} г. — без НДС; вычет взносов ИП (${fixedStr} ₽ + 1%, лимит 1% — ${extraMaxStr} ₽/год)`,
+      tier: 'vat_free',
+      maxAnnualRev: limits.vatFreeLimit,
+      limitLabel: vatFreeMln,
+      taxFn: () => {
+        const ipContrib = calcIpMonthlyContributions(annualGrossSales, contribOpts);
         return Math.max(0, rev * 0.06 - ipContrib) + ipContrib;
       },
-      { allowsResale: true, minAnnualRev: 0, maxAnnualRev: 20_000_000 }
-    ),
-    calc(
-      'usn15',
-      'ИП · УСН «Доходы − Расходы» 15% (без НДС)',
-      'До 20 млн ₽/год в 2026 г. — без НДС; взнос 1% считается с доходов минус расходы (минимум УСН — 1% с оборота)',
-      () => {
-        const ipContrib = calcIpMonthlyContributions2026(Math.max(0, preTax) * 12);
+    }),
+    buildRow({
+      id: 'usn15',
+      name: 'ИП · УСН «Доходы − Расходы» 15% (без НДС)',
+      note: `До ${vatFreeMln} млн ₽/год в ${limits.year} г. — без НДС; взнос 1% считается с доходов минус расходы (мин. УСН — 1%)`,
+      tier: 'vat_free',
+      maxAnnualRev: limits.vatFreeLimit,
+      limitLabel: vatFreeMln,
+      taxFn: () => {
+        const ipContrib = calcIpMonthlyContributions(Math.max(0, preTax) * 12, contribOpts);
         const profitAfterContrib = Math.max(0, preTax - ipContrib);
         return Math.max(rev * 0.01, profitAfterContrib * 0.15) + ipContrib;
       },
-      { allowsResale: true, minAnnualRev: 0, maxAnnualRev: 20_000_000 }
-    ),
-    calc(
-      'usn6_nds5',
-      'ИП · УСН 6% + НДС 5%',
-      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. (база УСН 6% считается за вычетом НДС 5%)',
-      () => {
-        const nds = (rev * 5) / 105;
+    }),
+    buildRow({
+      id: 'usn6_nds5',
+      name: 'ИП · УСН 6% + НДС 5%',
+      note: `Доход без НДС от ${vatFreeMln} до ${nds5Mln} млн ₽/год в ${limits.year} г. (база УСН 6% — за вычетом НДС 5%)`,
+      ndsRate: 5,
+      tier: 'nds5',
+      maxAnnualRev: limits.nds5Limit,
+      limitLabel: nds5Mln,
+      taxFn: (nds) => {
         const base = rev - nds;
-        const ipContrib = calcIpMonthlyContributions2026(base * 12);
+        const ipContrib = calcIpMonthlyContributions(base * 12, contribOpts);
         return nds + Math.max(0, base * 0.06 - ipContrib) + ipContrib;
       },
-      { allowsResale: true, minAnnualRev: 20_000_000, maxAnnualRev: 272_500_000 }
-    ),
-    calc(
-      'usn15_nds5',
-      'ИП · УСН 15% + НДС 5%',
-      'При доходе от 20 до 272,5 млн ₽/год в 2026 г. и подтверждённых расходах (база УСН и взноса 1% — без НДС)',
-      () => {
-        const nds = (rev * 5) / 105;
+    }),
+    buildRow({
+      id: 'usn15_nds5',
+      name: 'ИП · УСН 15% + НДС 5%',
+      note: `Доход без НДС от ${vatFreeMln} до ${nds5Mln} млн ₽/год в ${limits.year} г. (база УСН и взноса 1% — без НДС)`,
+      ndsRate: 5,
+      tier: 'nds5',
+      maxAnnualRev: limits.nds5Limit,
+      limitLabel: nds5Mln,
+      taxFn: (nds) => {
         const base = rev - nds;
         const preTaxExclNds = preTax - nds;
-        const ipContrib = calcIpMonthlyContributions2026(Math.max(0, preTaxExclNds) * 12);
+        const ipContrib = calcIpMonthlyContributions(Math.max(0, preTaxExclNds) * 12, contribOpts);
         const profitAfterContrib = Math.max(0, preTaxExclNds - ipContrib);
         return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContrib;
       },
-      { allowsResale: true, minAnnualRev: 20_000_000, maxAnnualRev: 272_500_000 }
-    ),
-    calc(
-      'usn6_nds7',
-      'ИП · УСН 6% + НДС 7%',
-      'При доходе от 272,5 до 490,5 млн ₽/год в 2026 г. (база УСН 6% считается за вычетом НДС 7%)',
-      () => {
-        const nds = (rev * 7) / 107;
+    }),
+    buildRow({
+      id: 'usn6_nds7',
+      name: 'ИП · УСН 6% + НДС 7%',
+      note: `Доход без НДС от ${nds5Mln} до ${usnMaxMln} млн ₽/год в ${limits.year} г. (база УСН 6% — за вычетом НДС 7%)`,
+      ndsRate: 7,
+      tier: 'nds7',
+      maxAnnualRev: limits.usnMaxLimit,
+      limitLabel: usnMaxMln,
+      taxFn: (nds) => {
         const base = rev - nds;
-        const ipContrib = calcIpMonthlyContributions2026(base * 12);
+        const ipContrib = calcIpMonthlyContributions(base * 12, contribOpts);
         return nds + Math.max(0, base * 0.06 - ipContrib) + ipContrib;
       },
-      { allowsResale: true, minAnnualRev: 272_500_000, maxAnnualRev: 490_500_000 }
-    ),
-    calc(
-      'usn15_nds7',
-      'ИП · УСН 15% + НДС 7%',
-      'При доходе от 272,5 до 490,5 млн ₽/год в 2026 г. и подтверждённых расходах (база УСН и взноса 1% — без НДС)',
-      () => {
-        const nds = (rev * 7) / 107;
+    }),
+    buildRow({
+      id: 'usn15_nds7',
+      name: 'ИП · УСН 15% + НДС 7%',
+      note: `Доход без НДС от ${nds5Mln} до ${usnMaxMln} млн ₽/год в ${limits.year} г. (база УСН и взноса 1% — без НДС)`,
+      ndsRate: 7,
+      tier: 'nds7',
+      maxAnnualRev: limits.usnMaxLimit,
+      limitLabel: usnMaxMln,
+      taxFn: (nds) => {
         const base = rev - nds;
         const preTaxExclNds = preTax - nds;
-        const ipContrib = calcIpMonthlyContributions2026(Math.max(0, preTaxExclNds) * 12);
+        const ipContrib = calcIpMonthlyContributions(Math.max(0, preTaxExclNds) * 12, contribOpts);
         const profitAfterContrib = Math.max(0, preTaxExclNds - ipContrib);
         return nds + Math.max(base * 0.01, profitAfterContrib * 0.15) + ipContrib;
       },
-      { allowsResale: true, minAnnualRev: 272_500_000, maxAnnualRev: 490_500_000 }
-    ),
-    calc(
-      'npd4',
-      'Самозанятый · НПД 4%',
-      'Только товары собственного производства без маркировки ЧЗ! Лимит до 2,4 млн ₽/год',
-      () => rev * 0.04,
-      { allowsResale: false, minAnnualRev: 0, maxAnnualRev: 2_400_000 }
-    ),
+    }),
+    buildRow({
+      id: 'npd4',
+      name: 'Самозанятый · НПД 4%',
+      note: 'Только товары собственного производства без маркировки ЧЗ! Лимит до 2,4 млн ₽/год',
+      tier: 'npd',
+      maxAnnualRev: limits.npdLimit,
+      limitLabel: '2,4',
+      allowsResale: false,
+      taxFn: () => rev * 0.04,
+    }),
   ];
 }
