@@ -143,6 +143,14 @@ export function renderLayout({
   </main>
 
   <footer class="footer no-print">
+    <div class="container" style="margin-bottom:24px;">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-radius:12px;background:#1e293b;border:1px solid #334155;">
+        <div style="font-size:14px;line-height:1.45;color:#f1f5f9;">
+          <strong style="color:#ffffff;">Наш блог в Яндекс.Дзене:</strong> разборы налогов ИП и НДС 2026–2027, коэффициентов складов WB/Ozon и реальной юнит-экономики без воды.
+        </div>
+        <a href="https://dzen.ru/id/6b2a25befd56aa1e209712de" target="_blank" rel="noopener" style="display:inline-block;padding:8px 14px;border-radius:8px;background:#2563eb;color:#ffffff;font-weight:600;font-size:13px;text-decoration:none;white-space:nowrap;">Читать и подписаться в Дзене →</a>
+      </div>
+    </div>
     <div class="container footer__grid">
       <div>
         <div class="footer__brand">${esc(siteConfig.brandName)}</div>
@@ -172,6 +180,7 @@ export function renderLayout({
       <div>
         <div class="footer__head">Полезно селлеру</div>
         <ul class="footer__list">
+          <li><a href="https://dzen.ru/id/6b2a25befd56aa1e209712de" target="_blank" rel="noopener">Блог с разборами в Яндекс.Дзене</a></li>
           <li><a href="${esc(siteConfig.sisterProject.url)}" target="_blank" rel="noopener">${esc(siteConfig.sisterProject.label)}</a></li>
           <li><a href="${hrefPath('categories/')}">Все ${CATEGORIES.length} категорий и ниш</a></li>
           <li><a href="${hrefPath('privacy/')}">Конфиденциальность</a></li>
