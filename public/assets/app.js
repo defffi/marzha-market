@@ -284,7 +284,7 @@ function initCalculatorMode(pageInit) {
       [
         `Логистика с учётом выкупа ${state.buyoutPct}% (×${Number(state.warehouseCoef || 1).toFixed(2)})`,
         fmtRub(res.effectiveLogistics),
-        `Объём ${res.volumeLiters} л · до клиента ${fmtRub(res.deliveryToClient)} · переплата за возвраты +${fmtRub(res.returnOverhead)}`,
+        `Объём ${res.volumeLiters} л · до клиента ${fmtRub(res.deliveryToClient)}${res.marketplace === 'ozon' && !state.customDelivery ? ` (вкл. до места выдачи ${fmtRub(res.lastMile)})` : ''} · переплата за возвраты +${fmtRub(res.returnOverhead)}`,
       ],
       ['Хранение + эквайринг', fmtRub(res.storageCost + res.acquiring), `Хранение (${state.storageDays} дн.) ${fmtRub(res.storageCost)} + эквайринг ${fmtRub(res.acquiring)}`],
       [`Реклама ДРР (${state.drrPct}%) + брак (${state.defectPct}%)`, fmtRub(res.ads + res.defect), ''],

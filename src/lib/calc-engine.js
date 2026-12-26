@@ -23,6 +23,7 @@ export const WAREHOUSES = [
 
 export const IP_FIXED_CONTRIB_2026 = 57_390; // Фиксированные взносы ИП «за себя» в 2026 г. (пп. 1 п. 1.2 ст. 430 НК РФ)
 export const IP_EXTRA_1PCT_MAX_2026 = 321_818; // Максимум доп. взноса ИП 1% свыше 300 тыс. ₽ в 2026 г. (пп. 2 п. 1.2 ст. 430 НК РФ)
+export const OZON_LAST_MILE_MAX_2026 = 25; // Доставка до места выдачи Ozon (FBO/FBS по РФ, п. 2.9 тарифов с 01.12.2026): не более 25 ₽
 
 export const TAX_YEAR_PRESETS = {
   2026: {
@@ -129,10 +130,9 @@ export function estimateLogistics({
     const base = scheme === 'fbs' ? 80 : 68;
     const perLiter = scheme === 'fbs' ? 16 : 15;
     const deliveryBase = Math.round((base + extraLiters * perLiter) * coef);
-    const rawLastMile = Math.min(500, Math.max(20, (Number(price) || 0) * 0.055));
-    const lastMile = smoothLastMileFloor
-      ? Math.min(500, Math.max(19.5, (Number(price) || 0) * 0.055 - 0.5))
-      : Math.round(rawLastMile);
+    // По актуальным тарифам Ozon (п. 2.9, с 01.12.2026) доставка до места выдачи по FBO/FBS внутри РФ
+    // ограничена 25 ₽ (процентная «последняя миля» 5.5% / 20–500 ₽ отменена).
+    const lastMile = OZON_LAST_MILE_MAX_2026;
     const returnCost = scheme === 'fbs' ? 70 : 60;
     const storagePerDay = Number((volumeLiters * 0.12).toFixed(2));
     return {
@@ -226,6 +226,8 @@ export function calculateUnitEconomics(input) {
     qty,
     volumeLiters,
     deliveryToClient,
+    deliveryBase: autoLog.deliveryBase,
+    lastMile: autoLog.lastMile,
     returnDelivery,
     effectiveLogistics,
     returnOverhead,
@@ -280,9 +282,8 @@ export function solvePriceForTarget(baseInput, predicate) {
 
   const startInt = Math.max(1, Math.floor(hi));
 
-  // 2. В зоне действия ступенчатого округления последней мили Ozon (до 9 120 ₽, после чего 5.5% упирается в потолок 500 ₽)
-  // последовательно проверяем целые цены вверх от нижней границы и возвращаем ПЕРВУЮ подходящую целую цену.
-  const stepZoneEnd = Math.min(hardCap, Math.max(startInt + 250, 9120));
+  // 2. Проверяем ближайшие целые цены от нижней границы вверх и возвращаем ПЕРВУЮ подходящую целую цену.
+  const stepZoneEnd = Math.min(hardCap, startInt + 250);
   if (startInt <= stepZoneEnd) {
     for (let p = startInt; p <= stepZoneEnd; p++) {
       if (predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: p }, false))) {
@@ -291,7 +292,7 @@ export function solvePriceForTarget(baseInput, predicate) {
     }
   }
 
-  // 3. Свыше 9 120 ₽ последняя миля фиксирована (500 ₽), функция строго монотонна — точный целочисленный бинарный поиск.
+  // 3. Выше — точный целочисленный бинарный поиск (функция строго монотонна).
   let intLo = Math.max(startInt, stepZoneEnd);
   let intHi = hardCap;
   if (!predicate(calculateUnitEconomicsWithoutSolver({ ...baseInput, price: intHi }, false))) {

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import {
   calculateUnitEconomics,
+  estimateLogistics,
   findPriceForMargin,
   solveMarginTarget,
   calcVolumeLiters,
@@ -17,6 +18,7 @@ import {
   calcIpMonthlyContributions2026,
   IP_FIXED_CONTRIB_2026,
   IP_EXTRA_1PCT_MAX_2026,
+  OZON_LAST_MILE_MAX_2026,
 } from '../src/lib/calc-engine.js';
 import { CATEGORIES } from '../src/data/categories.js';
 import { fmtRub } from '../src/views/templates.js';
@@ -188,27 +190,37 @@ const pfDrr0 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commi
 const pfDrr10 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 20, buyoutPct: 85, drrPct: 10, taxMode: 'usn6' }, 25);
 assert.ok(pfDrr0.reachable && pfDrr10.reachable && pfDrr0.price < pfDrr10.price);
 
-// Регрессия #8: Ozon Бытовая химия FBO УСН 15% цель 25% — не должна срываться в null на ступеньке округления последней мили (1593 ₽ -> 25,003%)
+// Регрессия #8: Ozon доставка до места выдачи (п. 2.9 тарифов с 01.12.2026) ограничена 25 ₽ (FBO и FBS по РФ)
+assert.equal(OZON_LAST_MILE_MAX_2026, 25);
+for (const scheme of ['fbo', 'fbs']) {
+  for (const price of [200, 1593, 5000, 20000]) {
+    const log = estimateLogistics({ marketplace: 'ozon', scheme, volumeLiters: 2.5, price, warehouseCoef: 1 });
+    assert.equal(log.lastMile, 25, `Ozon ${scheme} at price=${price} must cap lastMile at 25 ₽, got ${log.lastMile}`);
+    assert.equal(log.delivery, log.deliveryBase + 25);
+  }
+}
+
+// Ozon Бытовая химия FBO УСН 15% цель 25%: с актуальным лимитом доставки до места выдачи 25 ₽ (вместо старых 5.5%) цель достижима по более низкой минимальной цене
 const bytHimiya = CATEGORIES.find((c) => c.slug === 'bytovaya-himiya-stirka');
-const ozonHimiya25 = solveMarginTarget(
-  {
-    marketplace: 'ozon',
-    scheme: 'fbo',
-    cost: bytHimiya.defaults.cost,
-    pack: bytHimiya.defaults.pack,
-    buyoutPct: bytHimiya.buyoutPct,
-    drrPct: bytHimiya.defaults.drr,
-    storageDays: bytHimiya.defaults.days,
-    commissionPct: bytHimiya.ozonCommFbo,
-    l: bytHimiya.defaults.l,
-    w: bytHimiya.defaults.w,
-    h: bytHimiya.defaults.h,
-    taxMode: 'usn15',
-  },
-  25
-);
+const ozonHimiyaBase = {
+  marketplace: 'ozon',
+  scheme: 'fbo',
+  cost: bytHimiya.defaults.cost,
+  pack: bytHimiya.defaults.pack,
+  buyoutPct: bytHimiya.buyoutPct,
+  drrPct: bytHimiya.defaults.drr,
+  storageDays: bytHimiya.defaults.days,
+  commissionPct: bytHimiya.ozonCommFbo,
+  l: bytHimiya.defaults.l,
+  w: bytHimiya.defaults.w,
+  h: bytHimiya.defaults.h,
+  taxMode: 'usn15',
+};
+const ozonHimiya25 = solveMarginTarget(ozonHimiyaBase, 25);
 assert.equal(ozonHimiya25.reachable, true, 'Ozon bytovaya-himiya USN15 25% target must be reachable');
-assert.equal(ozonHimiya25.price, 1593, `Expected exact minimal price 1593 ₽, got ${ozonHimiya25.price}`);
+assert.ok(ozonHimiya25.price < 1593, `With 25 ₽ last mile cap, minimal price must drop below old 1593 ₽, got ${ozonHimiya25.price}`);
+assert.ok(calculateUnitEconomics({ ...ozonHimiyaBase, price: ozonHimiya25.price }).marginPct >= 25);
+assert.ok(calculateUnitEconomics({ ...ozonHimiyaBase, price: ozonHimiya25.price - 1 }).marginPct < 25);
 
 // Полный стресс-тест 8 100 сценариев подбора цены (50 категорий × 2 МП × 9 налоговых режимов × 9 целей маржи)
 {
@@ -382,6 +394,9 @@ for (const taxPage of ['taxes/index.html', 'ip-vs-samozanyatyy/index.html']) {
   assert.ok(txHtml.includes('20 млн'), `Missing 20M 2026 limit in ${taxPage}`);
   assert.ok(!txHtml.includes('60 млн'), `Outdated 60M limit still present in ${taxPage}`);
 }
+const ozonHtml = fs.readFileSync(path.join(DIST, 'ozon', 'index.html'), 'utf8');
+assert.ok(ozonHtml.includes('до 25 ₽'), 'Ozon page must document 25 ₽ delivery-to-pickup-point cap');
+assert.ok(!/\b5[.,]5%|до 500 ₽/.test(ozonHtml), 'Outdated Ozon 5.5% / 500 ₽ last mile wording still in ozon/index.html');
 const builtAppJs = fs.readFileSync(path.join(DIST, 'assets', 'app.js'), 'utf8');
 assert.ok(builtAppJs.includes('function readNumInput'), 'readNumInput helper must be present in built app.js');
 assert.ok(builtAppJs.includes('УСН недоступна в выбранном сценарии'), 'Must show neutral USN scenario message');
