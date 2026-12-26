@@ -29,10 +29,23 @@ export function hrefPath(subPath) {
   return clean ? `${base}${clean}` : base;
 }
 
+/**
+ * Реклама в РФ обязана иметь токен erid (ФЗ «О рекламе», ст. 18.1).
+ * Карточка показывается только если erid есть в ссылке или в подписи.
+ */
+export function hasErid(item) {
+  if (!item) return false;
+  return /[?&]erid=[\w-]+/i.test(item.url || '') || /erid:\s*[\w-]+/i.test(item.tag || '');
+}
+
+function isRenderableAffiliate(item) {
+  return Boolean(item && item.enabled && item.url && hasErid(item));
+}
+
 export function renderAffiliateCard(key = 'wbBank') {
   const pref = siteConfig.affiliates[key];
-  const fallback = Object.values(siteConfig.affiliates).find((a) => a.enabled && a.url);
-  const item = pref && pref.enabled && pref.url ? pref : fallback;
+  const fallback = Object.values(siteConfig.affiliates).find(isRenderableAffiliate);
+  const item = isRenderableAffiliate(pref) ? pref : fallback;
   if (!item || !item.url) return '';
 
   return `
