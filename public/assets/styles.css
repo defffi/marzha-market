@@ -382,6 +382,11 @@ p { margin: 0; }
   padding: 16px 20px;
 }
 .aff-card__tag { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--primary); }
+.aff-banner { margin: 8px auto; max-width: 728px; text-align: center; }
+.aff-banner .aff-card__tag { color: var(--muted); font-weight: 600; margin-bottom: 4px; text-align: left; }
+.aff-banner__link { display: block; line-height: 0; border-radius: 8px; overflow: hidden; }
+.aff-banner__link img { max-width: 100%; height: auto; display: inline-block; }
+@media (max-width: 759px) { .aff-banner { max-width: 300px; } }
 .aff-card__body { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 6px; flex-wrap: wrap; }
 .aff-card__title { font-size: 1.03rem; font-weight: 700; }
 .aff-card__desc { font-size: 0.86rem; color: var(--muted); margin-top: 3px; max-width: 680px; }

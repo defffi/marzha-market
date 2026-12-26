@@ -35,7 +35,20 @@ export function hrefPath(subPath) {
  */
 export function hasErid(item) {
   if (!item) return false;
-  return /[?&]erid=[\w-]+/i.test(item.url || '') || /erid:\s*[\w-]+/i.test(item.tag || '');
+  return (
+    /^[\w-]{6,}$/.test(String(item.erid || '').trim()) ||
+    /[?&]erid=[\w-]+/i.test(item.url || '') ||
+    /erid:\s*[\w-]+/i.test(item.tag || '')
+  );
+}
+
+/** Ссылка и подпись с erid: если erid задан отдельным полем, дописываем его в url и tag. */
+function withErid(item) {
+  const erid = String(item.erid || '').trim();
+  if (!erid) return { url: item.url, tag: item.tag };
+  const url = /[?&]erid=/i.test(item.url) ? item.url : `${item.url}${item.url.includes('?') ? '&' : '?'}erid=${encodeURIComponent(erid)}`;
+  const tag = /erid:/i.test(item.tag || '') ? item.tag : `${item.tag} · erid: ${erid}`;
+  return { url, tag };
 }
 
 function isRenderableAffiliate(item) {
@@ -47,16 +60,33 @@ export function renderAffiliateCard(key = 'wbBank') {
   const fallback = Object.values(siteConfig.affiliates).find(isRenderableAffiliate);
   const item = isRenderableAffiliate(pref) ? pref : fallback;
   if (!item || !item.url) return '';
+  const { url, tag } = withErid(item);
+
+  // Официальный баннер рекламодателя (свои креативы/тексты по правилам оффера запрещены)
+  if (item.banner) {
+    const b = item.banner;
+    return `
+    <aside class="aff-banner no-print">
+      <div class="aff-card__tag">${esc(tag)}</div>
+      <a class="aff-banner__link" href="${esc(url)}" target="_blank" rel="noopener noreferrer sponsored">
+        <picture>
+          <source media="(min-width: 760px)" srcset="${esc(hrefPath(b.desktop.src))}" width="${b.desktop.w}" height="${b.desktop.h}">
+          <img src="${esc(hrefPath(b.mobile.src))}" width="${b.mobile.w}" height="${b.mobile.h}" alt="${esc(b.alt)}" loading="lazy" decoding="async">
+        </picture>
+      </a>
+    </aside>
+  `;
+  }
 
   return `
     <aside class="aff-card no-print">
-      <div class="aff-card__tag">${esc(item.tag)}</div>
+      <div class="aff-card__tag">${esc(tag)}</div>
       <div class="aff-card__body">
         <div>
           <div class="aff-card__title">${esc(item.title)}</div>
           <p class="aff-card__desc">${esc(item.description)}</p>
         </div>
-        <a class="btn btn-primary" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer sponsored">${esc(item.cta)}</a>
+        <a class="btn btn-primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer sponsored">${esc(item.cta)}</a>
       </div>
     </aside>
   `;
