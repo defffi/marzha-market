@@ -440,6 +440,15 @@ assert.ok(ozonHtml.includes('до 25 ₽'), 'Ozon page must document 25 ₽ deli
 assert.ok(!/\b5[.,]5%|до 500 ₽/.test(ozonHtml), 'Outdated Ozon 5.5% / 500 ₽ last mile wording still in ozon/index.html');
 const wbHtml = fs.readFileSync(path.join(DIST, 'wb', 'index.html'), 'utf8');
 assert.ok(wbHtml.includes('170%') && wbHtml.includes('23–32 ₽'), 'WB page must document 2026 FBW 170% coef and sub-liter 23–32 ₽ grid');
+const whHtml = fs.readFileSync(path.join(DIST, 'warehouses', 'index.html'), 'utf8');
+assert.ok(
+  whHtml.includes('единый коэффициент логистики ×1,70') && whHtml.includes('Исторические и пользовательские коэффициенты WB'),
+  'Warehouses page must separate unified WB FBW ×1.70 from historical/custom scenarios'
+);
+assert.ok(
+  !whHtml.includes('Разница к Коледино') && !whHtml.includes('обычно имеют коэффициент ниже центральных хабов МО'),
+  'Warehouses page must not present old regional warehouse coefficients as current WB FBW savings'
+);
 const builtAppJs = fs.readFileSync(path.join(DIST, 'assets', 'app.js'), 'utf8');
 assert.ok(builtAppJs.includes('function readNumInput'), 'readNumInput helper must be present in built app.js');
 assert.ok(builtAppJs.includes('УСН недоступна в выбранном сценарии'), 'Must show neutral USN scenario message');

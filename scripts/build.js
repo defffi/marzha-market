@@ -468,17 +468,55 @@ for (const cat of CATEGORIES) {
   registerUrl(canonicalPath, '0.8');
 }
 
-// 7a. Калькулятор логистики по складам WB и индексу локализации Ozon (/warehouses/)
+// 7a. Калькулятор логистики WB FBW и индекса локализации Ozon (/warehouses/)
 const defaultVol = calcVolumeLiters(28, 18, 10);
-const koledinoBase = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: 1.85 });
-const koledinoEff = (koledinoBase.delivery + (1 - 0.8) * koledinoBase.returnCost) / 0.8;
+const wbStdBase = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: 1.7 });
+const wbStdEff = (wbStdBase.delivery + (1 - 0.8) * wbStdBase.returnCost) / 0.8;
+
+const fmtWhDeliv = (v) => {
+  const hasCents = Math.abs(v - Math.round(v)) > 0.004;
+  return `${v.toLocaleString('ru-RU', { minimumFractionDigits: hasCents ? 2 : 0, maximumFractionDigits: hasCents ? 2 : 0 })} ₽`;
+};
+
+const renderWhRowsHtml = (items, isScenario) =>
+  items
+    .map((w) => {
+      const est = estimateLogistics({ marketplace: w.mp, scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: w.coef });
+      const eff = Math.round((est.delivery + (1 - 0.8) * est.returnCost) / 0.8);
+      const stor = Math.round(est.storagePerDay * 25);
+      const diffBatch = Math.round((eff - wbStdEff) * 100);
+      const diffStr =
+        w.id === 'wb-fbw-170'
+          ? 'единый стандарт FBW'
+          : isScenario
+          ? `${diffBatch > 0 ? '+' : diffBatch < 0 ? '−' : ''}${Math.abs(diffBatch).toLocaleString('ru-RU')} ₽ (сценарий)`
+          : diffBatch < 0
+          ? `−${Math.abs(diffBatch).toLocaleString('ru-RU')} ₽ дешевле FBW`
+          : diffBatch > 0
+          ? `+${diffBatch.toLocaleString('ru-RU')} ₽ дороже FBW`
+          : 'как WB FBW ×1.70';
+      const diffColor =
+        w.id === 'wb-fbw-170' || isScenario ? '#52607a' : diffBatch < 0 ? '#059669' : diffBatch > 0 ? '#dc2626' : '#52607a';
+      return `<tr>
+        <td><strong>${esc(w.name)}</strong><div class="small muted">${esc(w.note)}</div></td>
+        <td class="num">×${w.coef.toFixed(2)}</td>
+        <td class="num">${fmtWhDeliv(est.delivery)}<div class="small muted">возврат ${fmtWhDeliv(est.returnCost)}</div></td>
+        <td class="num"><strong>${eff} ₽</strong></td>
+        <td class="num">${stor} ₽</td>
+        <td class="num" style="color:${diffColor};font-weight:600;">${diffStr}</td>
+      </tr>`;
+    })
+    .join('');
+
+const whCurrentItems = WAREHOUSES.filter((w) => w.kind === 'current');
+const whScenarioItems = WAREHOUSES.filter((w) => w.kind !== 'current');
 
 writePage(
   'warehouses/index.html',
   renderLayout({
-    title: 'Калькулятор логистики по складам Wildberries и индексу локализации Ozon 2026 (в литрах)',
+    title: 'Калькулятор логистики Wildberries FBW (×1.70) и индекса локализации Ozon 2026',
     description:
-      'Рассчитайте стоимость доставки и хранения по складам WB (Коледино, Электросталь, Казань, Краснодар, Невинномысск, Тула) и индексу локализации Ozon по габаритам коробки и проценту выкупа.',
+      'Рассчитайте стоимость доставки и возврата по актуальному единому тарифу WB FBW (×1.70, сетка до 1 л и дробные литры) и индексу локализации Ozon (+ до 25 ₽ до ПВЗ), а также по историческим и пользовательским коэффициентам.',
     canonicalPath: '/warehouses/',
     activeNav: 'warehouses',
     jsonLd: {
@@ -490,15 +528,15 @@ writePage(
           name: 'Как считается объём упаковки в литрах на Wildberries и Ozon?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Объём в литрах равен произведению Длины × Ширины × Высоты (в сантиметрах), делённому на 1000. Например, коробка 28×18×10 см имеет объём 5,04 л.',
+            text: 'Объём в литрах равен произведению Длины × Ширины × Высоты (в сантиметрах), делённому на 1000. Например, коробка 28×18×10 см имеет объём 5,04 л, а 20×15×6 см — 1,8 л.',
           },
         },
         {
           '@type': 'Question',
-          name: 'На каких складах Wildberries самая дешёвая логистика?',
+          name: 'Как работает коэффициент логистики по складам Wildberries для новых FBW-поставок?',
           acceptedAnswer: {
             '@type': 'Answer',
-            text: 'Региональные и южные склады (Невинномысск, Тула/Алексин, Краснодар, Казань) обычно имеют коэффициент ниже центральных хабов МО (Коледино, Подольск), что экономит 40–120 ₽ на каждом выкупленном заказе.',
+            text: 'Для новых обычных FBW-поставок по РФ на Wildberries действует единый стандартный коэффициент ×1,70 (170%): товары до 1 л считаются по сетке 23–32 ₽, свыше 1 л — 46 + 14 ₽/л дробно, а обратная доставка — по базовой ставке ×1,00. Отдельные коэффициенты складов (×1,10–×1,85) приводятся ниже только как исторические и пользовательские сценарии для ранее зафиксированных поставок.',
           },
         },
       ],
@@ -506,18 +544,22 @@ writePage(
     bodyHtml: `
       <section class="calc-hero">
         <div class="container">
-          <span class="pill">Расчёт по литрам · Склады WB + Индекс локализации Ozon</span>
-          <h1 class="mt-8">Калькулятор логистики по складам Wildberries и ИЛ Ozon</h1>
-          <p class="muted mt-6">Введите габариты упаковки и процент выкупа — сравните реальную стоимость доставки и переплату за «покатушки» на разных складах.</p>
+          <span class="pill">Актуально на 2026 · Единый WB FBW ×1.70 + Индекс локализации Ozon</span>
+          <h1 class="mt-8">Калькулятор логистики Wildberries FBW и индекса локализации Ozon</h1>
+          <p class="muted mt-6">Введите габариты упаковки и процент выкупа — сравните актуальную логистику по единому тарифу WB FBW (×1.70) и кластерам Ozon (доставка до ПВЗ до 25 ₽), а также исторические и пользовательские сценарии коэффициентов.</p>
 
-          <div class="card pad mt-20 no-print">
+          <div class="card pad mt-16" style="background:#f8fafc;border-left:4px solid #2563eb;">
+            <strong>Важно по тарифам WB FBW (актуально на декабрь 2026):</strong> для новых обычных FBW-поставок по РФ действует <strong>единый коэффициент логистики ×1,70 (170%)</strong> (до 1 л — сетка 23–32 ₽, свыше 1 л — 46 + 14 ₽/л дробно; обратная доставка — по базовой ставке ×1,00). Старые коэффициенты отдельных складов (Коледино ×1,85, Невинномысск ×1,10 и др.) вынесены ниже как <strong>исторические и пользовательские сценарии</strong> — для ранее зафиксированных поставок и моделирования, а не как текущие тарифы складов.
+          </div>
+
+          <div class="card pad mt-16 no-print">
             <div class="form-row-4">
               <div class="field">
                 <label class="label" for="whL">Габариты Д×Ш×В, см</label>
                 <div class="triple-input">
-                  <input type="number" id="whL" class="input" value="28" min="1">
-                  <input type="number" id="whW" class="input" value="18" min="1">
-                  <input type="number" id="whH" class="input" value="10" min="1">
+                  <input type="number" id="whL" class="input" value="28" min="0.5" step="0.1">
+                  <input type="number" id="whW" class="input" value="18" min="0.5" step="0.1">
+                  <input type="number" id="whH" class="input" value="10" min="0.5" step="0.1">
                 </div>
               </div>
               <div class="field">
@@ -540,34 +582,19 @@ writePage(
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Склад / Кластер</th>
+                  <th>Тариф / Сценарий</th>
                   <th class="num">Коэф.</th>
-                  <th class="num">В 1 сторону</th>
+                  <th class="num">В 1 сторону и возврат</th>
                   <th class="num">С учётом выкупа</th>
                   <th class="num">Хранение (25 дн.)</th>
-                  <th class="num">Разница к Коледино (партия)</th>
+                  <th class="num">К стандарту WB FBW ×1.70 (партия)</th>
                 </tr>
               </thead>
               <tbody id="whTableBody">
-                ${WAREHOUSES.map((w) => {
-                  const est = estimateLogistics({ marketplace: w.mp, scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: w.coef });
-                  const eff = Math.round((est.delivery + (1 - 0.8) * est.returnCost) / 0.8);
-                  const stor = Math.round(est.storagePerDay * 25);
-                  const diffBatch = Math.round((koledinoEff - eff) * 100);
-                  const diffStr = diffBatch > 0 ? `+${diffBatch.toLocaleString('ru-RU')} ₽ экономии` : diffBatch < 0 ? `${diffBatch.toLocaleString('ru-RU')} ₽` : 'база МО';
-                  const fmtDeliv = (v) => {
-                    const hasCents = Math.abs(v - Math.round(v)) > 0.004;
-                    return `${v.toLocaleString('ru-RU', { minimumFractionDigits: hasCents ? 2 : 0, maximumFractionDigits: hasCents ? 2 : 0 })} ₽`;
-                  };
-                  return `<tr>
-                    <td><strong>${esc(w.name)}</strong><div class="small muted">${esc(w.note)}</div></td>
-                    <td class="num">×${w.coef.toFixed(2)}</td>
-                    <td class="num">${fmtDeliv(est.delivery)}<div class="small muted">возврат ${fmtDeliv(est.returnCost)}</div></td>
-                    <td class="num"><strong>${eff} ₽</strong></td>
-                    <td class="num">${stor} ₽</td>
-                    <td class="num" style="color:${diffBatch > 0 ? '#059669' : diffBatch < 0 ? '#dc2626' : '#52607a'};font-weight:600;">${diffStr}</td>
-                  </tr>`;
-                }).join('')}
+                <tr><td colspan="6" style="background:#eef2ff;font-weight:700;color:#1e3a8a;">Актуальные тарифы 2026: единый WB FBW ×1.70 и Индекс локализации Ozon</td></tr>
+                ${renderWhRowsHtml(whCurrentItems, false)}
+                <tr><td colspan="6" style="background:#f8fafc;font-weight:700;color:#475569;">Исторические и пользовательские коэффициенты WB (для старых фиксаций и моделирования — не текущие тарифы новых FBW)</td></tr>
+                ${renderWhRowsHtml(whScenarioItems, true)}
               </tbody>
             </table>
           </div>

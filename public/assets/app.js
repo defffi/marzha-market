@@ -731,15 +731,15 @@ function initCommon() {
   }
 }
 
-// ===== 4. КАЛЬКУЛЯТОР СКЛАДОВ И ИНДЕКСА ЛОКАЛИЗАЦИИ =====
+// ===== 4. КАЛЬКУЛЯТОР ЛОГИСТИКИ WB FBW И ИНДЕКСА ЛОКАЛИЗАЦИИ OZON =====
 function initWarehousesMode() {
   const body = document.getElementById('whTableBody');
   if (!body) return;
 
   function renderWh() {
-    const l = Math.max(1, readNumInput('whL', 28));
-    const w = Math.max(1, readNumInput('whW', 18));
-    const h = Math.max(1, readNumInput('whH', 10));
+    const l = Math.max(0.5, readNumInput('whL', 28));
+    const w = Math.max(0.5, readNumInput('whW', 18));
+    const h = Math.max(0.5, readNumInput('whH', 10));
     const price = Math.max(10, readNumInput('whPrice', 1590));
     const buyout = Math.max(10, Math.min(100, readNumInput('whBuyout', 80)));
     const qty = Math.max(1, readNumInput('whQty', 100));
@@ -751,29 +751,53 @@ function initWarehousesMode() {
       sumEl.innerHTML = `Объём коробки: <strong>${vol} л</strong> (${l}×${w}×${h} см) · Выкуп: <strong>${buyout}%</strong>`;
     }
 
-    const koledino = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: vol, price, warehouseCoef: 1.85 });
-    const koledinoEff = (koledino.delivery + (1 - p) * koledino.returnCost) / p;
+    const wbStd = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: vol, price, warehouseCoef: WB_DEFAULT_FBW_COEF_2026 });
+    const wbStdEff = (wbStd.delivery + (1 - p) * wbStd.returnCost) / p;
 
-    body.innerHTML = WAREHOUSES.map((wh) => {
-      const est = estimateLogistics({ marketplace: wh.mp, scheme: 'fbo', volumeLiters: vol, price, warehouseCoef: wh.coef });
-      const eff = Math.round((est.delivery + (1 - p) * est.returnCost) / p);
-      const stor = Math.round(est.storagePerDay * 25);
-      const diffBatch = Math.round((koledinoEff - eff) * qty);
-      const diffStr =
-        wh.id === 'wb-koledino'
-          ? 'база Коледино'
-          : diffBatch > 0
-          ? `+${fmtRub(diffBatch)} экономии`
-          : `${fmtRub(diffBatch)}`;
-      return `<tr>
-        <td><strong>${wh.name}</strong><div class="small muted">${wh.note}</div></td>
-        <td class="num">×${wh.coef.toFixed(2)}</td>
-        <td class="num">${fmtRubExact(est.delivery)}<div class="small muted">возврат ${fmtRubExact(est.returnCost)}</div></td>
-        <td class="num"><strong>${fmtRub(eff)}</strong></td>
-        <td class="num">${fmtRub(stor)}</td>
-        <td class="num" style="color:${diffBatch > 0 ? '#059669' : diffBatch < 0 ? '#dc2626' : '#52607a'};font-weight:600;">${diffStr}</td>
-      </tr>`;
-    }).join('');
+    const renderGroup = (items, isScenario) =>
+      items
+        .map((wh) => {
+          const est = estimateLogistics({ marketplace: wh.mp, scheme: 'fbo', volumeLiters: vol, price, warehouseCoef: wh.coef });
+          const eff = Math.round((est.delivery + (1 - p) * est.returnCost) / p);
+          const stor = Math.round(est.storagePerDay * 25);
+          const diffBatch = Math.round((eff - wbStdEff) * qty);
+          const diffStr =
+            wh.id === 'wb-fbw-170'
+              ? 'единый стандарт FBW'
+              : isScenario
+              ? `${diffBatch > 0 ? '+' : diffBatch < 0 ? '−' : ''}${fmtRub(Math.abs(diffBatch))} (сценарий)`
+              : diffBatch < 0
+              ? `−${fmtRub(Math.abs(diffBatch))} дешевле FBW`
+              : diffBatch > 0
+              ? `+${fmtRub(diffBatch)} дороже FBW`
+              : 'как WB FBW ×1.70';
+          const diffColor =
+            wh.id === 'wb-fbw-170' || isScenario
+              ? '#52607a'
+              : diffBatch < 0
+              ? '#059669'
+              : diffBatch > 0
+              ? '#dc2626'
+              : '#52607a';
+          return `<tr>
+            <td><strong>${wh.name}</strong><div class="small muted">${wh.note}</div></td>
+            <td class="num">×${wh.coef.toFixed(2)}</td>
+            <td class="num">${fmtRubExact(est.delivery)}<div class="small muted">возврат ${fmtRubExact(est.returnCost)}</div></td>
+            <td class="num"><strong>${fmtRub(eff)}</strong></td>
+            <td class="num">${fmtRub(stor)}</td>
+            <td class="num" style="color:${diffColor};font-weight:600;">${diffStr}</td>
+          </tr>`;
+        })
+        .join('');
+
+    const currentItems = WAREHOUSES.filter((wh) => wh.kind === 'current');
+    const scenarioItems = WAREHOUSES.filter((wh) => wh.kind !== 'current');
+
+    body.innerHTML =
+      `<tr><td colspan="6" style="background:#eef2ff;font-weight:700;color:#1e3a8a;">Актуальные тарифы 2026: единый WB FBW ×1.70 и Индекс локализации Ozon</td></tr>` +
+      renderGroup(currentItems, false) +
+      `<tr><td colspan="6" style="background:#f8fafc;font-weight:700;color:#475569;">Исторические и пользовательские коэффициенты WB (для старых фиксаций и моделирования — не текущие тарифы новых FBW)</td></tr>` +
+      renderGroup(scenarioItems, true);
   }
 
   ['whL', 'whW', 'whH', 'whPrice', 'whBuyout', 'whQty'].forEach((id) => {
