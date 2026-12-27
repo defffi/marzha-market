@@ -324,7 +324,7 @@ export function renderCalculatorWidget({
                 ${WAREHOUSES.map(
                   (w) =>
                     `<option value="${esc(w.id)}" data-coef="${w.coef}" data-mp="${w.mp}"${
-                      w.id === (defaultMarketplace === 'ozon' ? 'ozon-il-norm' : 'wb-base') ? ' selected' : ''
+                      w.id === (defaultMarketplace === 'ozon' ? 'ozon-il-norm' : 'wb-fbw-170') ? ' selected' : ''
                     }>${esc(w.name)} — ${esc(w.note)}</option>`
                 ).join('')}
               </select>
@@ -344,22 +344,22 @@ export function renderCalculatorWidget({
               </div>
               <div class="field">
                 <label class="label" for="mmCoef">Коэф. склада</label>
-                <input type="number" id="mmCoef" class="input" min="0.5" max="3" step="0.05" value="1.0">
+                <input type="number" id="mmCoef" class="input" min="0.5" max="3" step="0.05" value="${defaultMarketplace === 'ozon' ? '1.0' : '1.7'}">
               </div>
             </div>
 
             <div class="form-row-4 mt-10">
               <div class="field">
                 <label class="label" for="mmL">Длина, см</label>
-                <input type="number" id="mmL" class="input" min="1" step="1">
+                <input type="number" id="mmL" class="input" min="0.5" step="0.1">
               </div>
               <div class="field">
                 <label class="label" for="mmW">Ширина, см</label>
-                <input type="number" id="mmW" class="input" min="1" step="1">
+                <input type="number" id="mmW" class="input" min="0.5" step="0.1">
               </div>
               <div class="field">
                 <label class="label" for="mmH">Высота, см</label>
-                <input type="number" id="mmH" class="input" min="1" step="1">
+                <input type="number" id="mmH" class="input" min="0.5" step="0.1">
               </div>
               <div class="field">
                 <label class="label" for="mmDays">Хранение, дн.</label>
@@ -394,7 +394,7 @@ export function renderCalculatorWidget({
             </div>
 
             <details class="adv-box mt-12">
-              <summary>СПП (скидка WB Кошелька / Ozon Карты) и ручная логистика</summary>
+              <summary>СПП и ручные тарифы логистики (для ранее зафиксированных поставок)</summary>
               <div class="form-row-3 mt-10">
                 <div class="field">
                   <label class="label" for="mmSpp">Скидка СПП / площадки, %</label>
@@ -402,11 +402,11 @@ export function renderCalculatorWidget({
                 </div>
                 <div class="field">
                   <label class="label" for="mmCustomDelivery">Доставка до клиента вручную, ₽</label>
-                  <input type="number" id="mmCustomDelivery" class="input" placeholder="авто по литрам">
+                  <input type="number" id="mmCustomDelivery" class="input" min="0" step="0.01" placeholder="авто по сетке WB/Ozon">
                 </div>
                 <div class="field">
                   <label class="label" for="mmCustomReturn">Обратная логистика возврата, ₽</label>
-                  <input type="number" id="mmCustomReturn" class="input" placeholder="авто (50–60 ₽)">
+                  <input type="number" id="mmCustomReturn" class="input" min="0" step="0.01" placeholder="авто (база WB / Ozon)">
                 </div>
               </div>
             </details>
@@ -523,7 +523,6 @@ export function renderCategorySeoExtras(cat) {
     storageDays: cat.defaults.days,
     acquiringPct: 1.5,
     defectPct: 2,
-    warehouseCoef: 1,
     buyoutPct: cat.buyoutPct,
     taxMode: 'usn6',
   };
@@ -548,7 +547,7 @@ export function renderCategorySeoExtras(cat) {
         <div class="grid-2 mt-20">
           <div class="card pad">
             <h2>Пример сравнения WB vs Ozon для «${esc(cat.shortName)}»</h2>
-            <p class="small muted mt-6">При цене ${fmtRub(cat.defaults.price)}, закупке ${fmtRub(cat.defaults.cost)}, выкупе ${cat.buyoutPct}% и налоге УСН 6%:</p>
+            <p class="small muted mt-6">При цене ${fmtRub(cat.defaults.price)}, закупке ${fmtRub(cat.defaults.cost)}, выкупе ${cat.buyoutPct}%, налоге УСН 6%, WB FBW ×1.70 и Ozon ИЛ ×1.00:</p>
             <table class="data-table mt-12">
               <thead>
                 <tr><th>Показатель</th><th class="num">Wildberries</th><th class="num">Ozon</th></tr>

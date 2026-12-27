@@ -4,7 +4,8 @@
  */
 
 export const WAREHOUSES = [
-  { id: 'wb-base', mp: 'wb', name: 'WB · Базовый тариф (×1.00)', short: 'Базовый ×1.00', coef: 1.0, note: 'Базовая ставка 1 л' },
+  { id: 'wb-fbw-170', mp: 'wb', name: 'WB · Стандарт FBW 2026 (×1.70)', short: 'FBW 170% ×1.70', coef: 1.7, note: 'Единый коэффициент FBW по умолчанию' },
+  { id: 'wb-base', mp: 'wb', name: 'WB · Базовый тариф 100% (×1.00)', short: 'Базовый ×1.00', coef: 1.0, note: 'Чистая база (для старых / зафиксированных поставок)' },
   { id: 'wb-koledino', mp: 'wb', name: 'WB · Коледино, МО (×1.85)', short: 'Коледино ×1.85', coef: 1.85, note: 'Центральный хаб МО' },
   { id: 'wb-podolsk', mp: 'wb', name: 'WB · Подольск, МО (×1.65)', short: 'Подольск ×1.65', coef: 1.65, note: 'Московская обл.' },
   { id: 'wb-elektrostal', mp: 'wb', name: 'WB · Электросталь, МО (×1.55)', short: 'Электросталь ×1.55', coef: 1.55, note: 'Восток МО' },
@@ -24,6 +25,24 @@ export const WAREHOUSES = [
 export const IP_FIXED_CONTRIB_2026 = 57_390; // Фиксированные взносы ИП «за себя» в 2026 г. (пп. 1 п. 1.2 ст. 430 НК РФ)
 export const IP_EXTRA_1PCT_MAX_2026 = 321_818; // Максимум доп. взноса ИП 1% свыше 300 тыс. ₽ в 2026 г. (пп. 2 п. 1.2 ст. 430 НК РФ)
 export const OZON_LAST_MILE_MAX_2026 = 25; // Доставка до места выдачи Ozon (FBO/FBS по РФ, п. 2.9 тарифов с 01.12.2026): не более 25 ₽
+export const WB_DEFAULT_FBW_COEF_2026 = 1.7; // Стандартный коэффициент логистики FBW Wildberries (170%) по инструкции WB (декабрь 2026)
+export const WB_SUB_LITER_TARIFFS_2026 = [
+  { maxLiters: 0.2, price: 23 },
+  { maxLiters: 0.4, price: 26 },
+  { maxLiters: 0.6, price: 29 },
+  { maxLiters: 0.8, price: 30 },
+  { maxLiters: 1.0, price: 32 },
+];
+
+export function calcWbFbwBaseTariff(volumeLiters) {
+  const vol = Math.max(0.001, Number(volumeLiters) || 0);
+  if (vol <= 1) {
+    const tier = WB_SUB_LITER_TARIFFS_2026.find((t) => vol <= t.maxLiters + 1e-9);
+    return tier ? tier.price : 32;
+  }
+  // Свыше 1 л: 46 ₽ за первый литр + 14 ₽ за каждый доп. литр дробно (без округления вверх)
+  return Number((46 + (vol - 1) * 14).toFixed(2));
+}
 
 export const TAX_YEAR_PRESETS = {
   2026: {
@@ -112,7 +131,7 @@ export function calcPerUnitTax(taxMode, price, preTaxProfit) {
 
 export function calcVolumeLiters(l, w, h) {
   const vol = ((Number(l) || 0) * (Number(w) || 0) * (Number(h) || 0)) / 1000;
-  return Math.max(0.1, Number(vol.toFixed(2)));
+  return Math.max(0.001, Number(vol.toFixed(3)));
 }
 
 export function estimateLogistics({
@@ -120,13 +139,20 @@ export function estimateLogistics({
   scheme = 'fbo',
   volumeLiters = 1,
   price = 1500,
-  warehouseCoef = 1,
+  warehouseCoef,
   smoothLastMileFloor = false,
 }) {
-  const extraLiters = Math.max(0, Math.ceil(volumeLiters) - 1);
-  const coef = Math.max(0.5, Number(warehouseCoef) || 1);
+  const vol = Math.max(0.001, Number(volumeLiters) || 0);
+  const defaultCoef = marketplace === 'wb' && scheme === 'fbo' ? WB_DEFAULT_FBW_COEF_2026 : 1;
+  const coef = Math.max(
+    0.5,
+    warehouseCoef === undefined || warehouseCoef === null || warehouseCoef === ''
+      ? defaultCoef
+      : Number(warehouseCoef) || defaultCoef
+  );
 
   if (marketplace === 'ozon') {
+    const extraLiters = Math.max(0, Math.ceil(vol) - 1);
     const base = scheme === 'fbs' ? 80 : 68;
     const perLiter = scheme === 'fbs' ? 16 : 15;
     const deliveryBase = Math.round((base + extraLiters * perLiter) * coef);
@@ -134,7 +160,7 @@ export function estimateLogistics({
     // ограничена 25 ₽ (процентная «последняя миля» 5.5% / 20–500 ₽ отменена).
     const lastMile = OZON_LAST_MILE_MAX_2026;
     const returnCost = scheme === 'fbs' ? 70 : 60;
-    const storagePerDay = Number((volumeLiters * 0.12).toFixed(2));
+    const storagePerDay = Number((vol * 0.12).toFixed(2));
     return {
       delivery: deliveryBase + lastMile,
       deliveryBase,
@@ -144,18 +170,34 @@ export function estimateLogistics({
     };
   }
 
-  // Wildberries
-  const base = scheme === 'fbs' ? 55 : 46;
-  const perLiter = 14;
-  const delivery = Math.round((base + extraLiters * perLiter) * coef);
+  // Wildberries FBW (FBO): официальная инструкция WB (декабрь 2026)
+  // До 1 л — ступенчатая сетка (23/26/29/30/32 ₽); свыше 1 л — 46 ₽ + 14 ₽ × (V − 1) без округления вверх;
+  // прямая доставка = база × коэф. склада (по умолчанию 170% = ×1.70), обратная = базовая ставка (×1.00).
+  if (scheme === 'fbo') {
+    const deliveryBase = calcWbFbwBaseTariff(vol);
+    const delivery = Number((deliveryBase * coef).toFixed(2));
+    const returnCost = deliveryBase;
+    const storagePerDay = Number((vol * 0.1 * coef).toFixed(2));
+    return {
+      delivery,
+      deliveryBase,
+      lastMile: 0,
+      returnCost,
+      storagePerDay,
+    };
+  }
+
+  // Wildberries FBS (свой склад)
+  const extraLiters = Math.max(0, Math.ceil(vol) - 1);
+  const deliveryBase = 55 + extraLiters * 14;
+  const delivery = Number((deliveryBase * coef).toFixed(2));
   const returnCost = 50;
-  const storagePerDay = Number((volumeLiters * 0.1 * coef).toFixed(2));
   return {
     delivery,
-    deliveryBase: delivery,
+    deliveryBase,
     lastMile: 0,
     returnCost,
-    storagePerDay: scheme === 'fbs' ? 0 : storagePerDay,
+    storagePerDay: 0,
   };
 }
 
@@ -172,7 +214,13 @@ export function calculateUnitEconomics(input) {
   const drrPct = Math.max(0, Number(input.drrPct) || 0);
   const defectPct = Math.max(0, Number(input.defectPct ?? 2));
   const storageDays = Math.max(0, Number(input.storageDays ?? 25));
-  const warehouseCoef = Math.max(0.5, Number(input.warehouseCoef ?? 1));
+  const defaultWarehouseCoef = marketplace === 'wb' && scheme === 'fbo' ? WB_DEFAULT_FBW_COEF_2026 : 1;
+  const warehouseCoef = Math.max(
+    0.5,
+    input.warehouseCoef === undefined || input.warehouseCoef === null || input.warehouseCoef === ''
+      ? defaultWarehouseCoef
+      : Number(input.warehouseCoef) || defaultWarehouseCoef
+  );
   const sppPct = Math.max(0, Math.min(50, Number(input.sppPct) || 0));
   const buyerPriceWithSpp = Math.round(price * (1 - sppPct / 100));
   const taxMode = input.taxMode || 'usn6';
@@ -358,7 +406,13 @@ function calculateUnitEconomicsWithoutSolver(input, smoothLastMileFloor = false)
   const drrPct = Math.max(0, Number(input.drrPct) || 0);
   const defectPct = Math.max(0, Number(input.defectPct ?? 2));
   const storageDays = Math.max(0, Number(input.storageDays ?? 25));
-  const warehouseCoef = Math.max(0.5, Number(input.warehouseCoef ?? 1));
+  const defaultWarehouseCoef = marketplace === 'wb' && scheme === 'fbo' ? WB_DEFAULT_FBW_COEF_2026 : 1;
+  const warehouseCoef = Math.max(
+    0.5,
+    input.warehouseCoef === undefined || input.warehouseCoef === null || input.warehouseCoef === ''
+      ? defaultWarehouseCoef
+      : Number(input.warehouseCoef) || defaultWarehouseCoef
+  );
   const sppPct = Math.max(0, Math.min(50, Number(input.sppPct) || 0));
   const buyerPriceWithSpp = Math.round(price * (1 - sppPct / 100));
   const taxMode = input.taxMode || 'usn6';

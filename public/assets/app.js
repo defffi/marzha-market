@@ -15,6 +15,7 @@ import {
   estimateLogistics,
   compareTaxRegimes,
   TAX_YEAR_PRESETS,
+  WB_DEFAULT_FBW_COEF_2026,
 } from './calc-engine.js';
 
 const BOOT = window.__MM_BOOT__ || {};
@@ -23,6 +24,15 @@ const ASSORTMENT_KEY = 'marzha_market_assortment_v1';
 function fmtRub(n) {
   if (n === null || n === undefined || !Number.isFinite(Number(n))) return 'Недостижимо';
   return `${Math.round(Number(n) || 0).toLocaleString('ru-RU')} ₽`;
+}
+function fmtRubExact(n) {
+  if (n === null || n === undefined || !Number.isFinite(Number(n))) return '—';
+  const v = Number(n);
+  const hasCents = Math.abs(v - Math.round(v)) > 0.004;
+  return `${v.toLocaleString('ru-RU', {
+    minimumFractionDigits: hasCents ? 2 : 0,
+    maximumFractionDigits: hasCents ? 2 : 0,
+  })} ₽`;
 }
 function fmtPct(n) {
   return `${(Number(n) || 0).toFixed(1)}%`;
@@ -138,7 +148,7 @@ function initCalculatorMode(pageInit) {
     commissionPct: 21.5,
     buyoutPct: 86,
     acquiringPct: 1.5,
-    warehouseCoef: 1.0,
+    warehouseCoef: pageInit.marketplace === 'ozon' ? 1.0 : WB_DEFAULT_FBW_COEF_2026,
     l: 28,
     w: 18,
     h: 10,
@@ -147,7 +157,7 @@ function initCalculatorMode(pageInit) {
     defectPct: 2,
     taxMode: 'usn6',
     sppPct: 0,
-    warehousePreset: pageInit.marketplace === 'ozon' ? 'ozon-il-norm' : 'wb-base',
+    warehousePreset: pageInit.marketplace === 'ozon' ? 'ozon-il-norm' : 'wb-fbw-170',
     customDelivery: '',
     customReturn: '',
   };
@@ -284,7 +294,7 @@ function initCalculatorMode(pageInit) {
       [
         `Логистика с учётом выкупа ${state.buyoutPct}% (×${Number(state.warehouseCoef || 1).toFixed(2)})`,
         fmtRub(res.effectiveLogistics),
-        `Объём ${res.volumeLiters} л · до клиента ${fmtRub(res.deliveryToClient)}${res.marketplace === 'ozon' && !state.customDelivery ? ` (вкл. до места выдачи ${fmtRub(res.lastMile)})` : ''} · переплата за возвраты +${fmtRub(res.returnOverhead)}`,
+        `Объём ${res.volumeLiters} л · вперёд ${fmtRubExact(res.deliveryToClient)}${res.marketplace === 'ozon' && !state.customDelivery ? ` (вкл. до ПВЗ ${fmtRubExact(res.lastMile)})` : ''} · возврат ${fmtRubExact(res.returnDelivery)} · покатушки +${fmtRub(res.returnOverhead)}`,
       ],
       ['Хранение + эквайринг', fmtRub(res.storageCost + res.acquiring), `Хранение (${state.storageDays} дн.) ${fmtRub(res.storageCost)} + эквайринг ${fmtRub(res.acquiring)}`],
       [`Реклама ДРР (${state.drrPct}%) + брак (${state.defectPct}%)`, fmtRub(res.ads + res.defect), ''],
@@ -350,8 +360,14 @@ function initCalculatorMode(pageInit) {
       state.marketplace = btn.dataset.setMp;
       const curWh = WAREHOUSES.find((w) => w.id === state.warehousePreset);
       if (curWh && curWh.mp !== state.marketplace) {
-        state.warehousePreset = state.marketplace === 'ozon' ? 'ozon-il-norm' : 'wb-base';
-        state.warehouseCoef = 1.0;
+        state.warehousePreset =
+          state.marketplace === 'ozon'
+            ? 'ozon-il-norm'
+            : state.scheme === 'fbo'
+            ? 'wb-fbw-170'
+            : 'wb-base';
+        state.warehouseCoef =
+          state.marketplace === 'wb' && state.scheme === 'fbo' ? WB_DEFAULT_FBW_COEF_2026 : 1.0;
       }
       applyCategoryDefaults(state.categorySlug, true);
       render();
@@ -361,6 +377,15 @@ function initCalculatorMode(pageInit) {
   document.querySelectorAll('[data-set-scheme]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.scheme = btn.dataset.setScheme;
+      if (state.marketplace === 'wb') {
+        if (state.scheme === 'fbo' && state.warehousePreset === 'wb-base') {
+          state.warehousePreset = 'wb-fbw-170';
+          state.warehouseCoef = WB_DEFAULT_FBW_COEF_2026;
+        } else if (state.scheme === 'fbs' && state.warehousePreset === 'wb-fbw-170') {
+          state.warehousePreset = 'wb-base';
+          state.warehouseCoef = 1.0;
+        }
+      }
       applyCategoryDefaults(state.categorySlug, true);
       render();
     });
@@ -743,7 +768,7 @@ function initWarehousesMode() {
       return `<tr>
         <td><strong>${wh.name}</strong><div class="small muted">${wh.note}</div></td>
         <td class="num">×${wh.coef.toFixed(2)}</td>
-        <td class="num">${fmtRub(est.delivery)}</td>
+        <td class="num">${fmtRubExact(est.delivery)}<div class="small muted">возврат ${fmtRubExact(est.returnCost)}</div></td>
         <td class="num"><strong>${fmtRub(eff)}</strong></td>
         <td class="num">${fmtRub(stor)}</td>
         <td class="num" style="color:${diffBatch > 0 ? '#059669' : diffBatch < 0 ? '#dc2626' : '#52607a'};font-weight:600;">${diffStr}</td>

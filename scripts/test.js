@@ -19,6 +19,8 @@ import {
   IP_FIXED_CONTRIB_2026,
   IP_EXTRA_1PCT_MAX_2026,
   OZON_LAST_MILE_MAX_2026,
+  WB_DEFAULT_FBW_COEF_2026,
+  calcWbFbwBaseTariff,
 } from '../src/lib/calc-engine.js';
 import { CATEGORIES } from '../src/data/categories.js';
 import { fmtRub } from '../src/views/templates.js';
@@ -189,6 +191,46 @@ assert.equal(highExpUsn15.tax, 15033, `Expected USN15 tax+contrib 15033 ₽/mo w
 const pfDrr0 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 20, buyoutPct: 85, drrPct: 0, taxMode: 'usn6' }, 25);
 const pfDrr10 = solveMarginTarget({ marketplace: 'wb', cost: 500, pack: 70, commissionPct: 20, buyoutPct: 85, drrPct: 10, taxMode: 'usn6' }, 25);
 assert.ok(pfDrr0.reachable && pfDrr10.reachable && pfDrr0.price < pfDrr10.price);
+
+// Регрессия #8b: Wildberries FBW (FBO) по официальной инструкции WB от 15.12.2026
+// 1) Товар 20×15×6 см = 1,8 л: база 46 + 0,8×14 = 57,20 ₽; при ×1.70 (стандарт FBW) прямая = 97,24 ₽, обратная = 57,20 ₽
+assert.equal(WB_DEFAULT_FBW_COEF_2026, 1.7);
+assert.equal(calcVolumeLiters(20, 15, 6), 1.8);
+assert.equal(calcWbFbwBaseTariff(1.8), 57.2);
+const wb18Default = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: 1.8 });
+assert.equal(wb18Default.delivery, 97.24, `WB FBW 1.8L at default 170% must be 97.24 ₽, got ${wb18Default.delivery}`);
+assert.equal(wb18Default.returnCost, 57.2, `WB FBW 1.8L return must be 57.20 ₽, got ${wb18Default.returnCost}`);
+const wb18Base100 = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: 1.8, warehouseCoef: 1.0 });
+assert.equal(wb18Base100.delivery, 57.2);
+assert.equal(wb18Base100.returnCost, 57.2);
+
+// 2) Тарифная сетка WB FBW для товаров до 1 л: 0.2→23, 0.4→26, 0.6→29, 0.8→30, 1.0→32 ₽
+assert.equal(calcWbFbwBaseTariff(0.15), 23);
+assert.equal(calcWbFbwBaseTariff(0.35), 26);
+assert.equal(calcWbFbwBaseTariff(0.55), 29);
+assert.equal(calcWbFbwBaseTariff(0.75), 30);
+assert.equal(calcWbFbwBaseTariff(1.0), 32);
+const wb055 = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: 0.55 });
+assert.equal(wb055.delivery, 49.3, `WB FBW 0.55L at default 170% must be 49.30 ₽, got ${wb055.delivery}`);
+assert.equal(wb055.returnCost, 29, `WB FBW 0.55L return must be 29 ₽, got ${wb055.returnCost}`);
+
+// 3) Ручные тарифы для ранее зафиксированных поставок сохраняются и полностью переопределяют авторасчёт
+const wbManual = calculateUnitEconomics({
+  marketplace: 'wb',
+  scheme: 'fbo',
+  price: 1500,
+  cost: 400,
+  pack: 50,
+  l: 20,
+  w: 15,
+  h: 6,
+  commissionPct: 20,
+  buyoutPct: 80,
+  customDelivery: 60,
+  customReturn: 50,
+});
+assert.equal(wbManual.deliveryToClient, 60);
+assert.equal(wbManual.returnDelivery, 50);
 
 // Регрессия #8: Ozon доставка до места выдачи (п. 2.9 тарифов с 01.12.2026) ограничена 25 ₽ (FBO и FBS по РФ)
 assert.equal(OZON_LAST_MILE_MAX_2026, 25);
@@ -364,7 +406,7 @@ for (const cat of CATEGORIES) {
   assert.ok(html.includes(cat.shortName), `Category title missing in ${cat.slug}`);
   assert.ok(html.includes('FAQPage'), `FAQPage JSON-LD missing in ${cat.slug}`);
 
-  // Регрессия #1: SSR-таблица примера должна на 100% совпадать с интерактивным калькулятором (с учётом drr и days)
+  // Регрессия #1: SSR-таблица примера должна на 100% совпадать с интерактивным калькулятором (с учётом drr, days и стандартных коэф. WB ×1.70 / Ozon ×1.00)
   const sampleBase = {
     scheme: 'fbo',
     price: cat.defaults.price,
@@ -377,7 +419,6 @@ for (const cat of CATEGORIES) {
     storageDays: cat.defaults.days,
     acquiringPct: 1.5,
     defectPct: 2,
-    warehouseCoef: 1,
     buyoutPct: cat.buyoutPct,
     taxMode: 'usn6',
   };
@@ -397,6 +438,8 @@ for (const taxPage of ['taxes/index.html', 'ip-vs-samozanyatyy/index.html']) {
 const ozonHtml = fs.readFileSync(path.join(DIST, 'ozon', 'index.html'), 'utf8');
 assert.ok(ozonHtml.includes('до 25 ₽'), 'Ozon page must document 25 ₽ delivery-to-pickup-point cap');
 assert.ok(!/\b5[.,]5%|до 500 ₽/.test(ozonHtml), 'Outdated Ozon 5.5% / 500 ₽ last mile wording still in ozon/index.html');
+const wbHtml = fs.readFileSync(path.join(DIST, 'wb', 'index.html'), 'utf8');
+assert.ok(wbHtml.includes('170%') && wbHtml.includes('23–32 ₽'), 'WB page must document 2026 FBW 170% coef and sub-liter 23–32 ₽ grid');
 const builtAppJs = fs.readFileSync(path.join(DIST, 'assets', 'app.js'), 'utf8');
 assert.ok(builtAppJs.includes('function readNumInput'), 'readNumInput helper must be present in built app.js');
 assert.ok(builtAppJs.includes('УСН недоступна в выбранном сценарии'), 'Must show neutral USN scenario message');

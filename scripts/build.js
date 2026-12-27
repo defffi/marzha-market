@@ -157,15 +157,15 @@ registerUrl('/', '1.0');
 writePage(
   'wb/index.html',
   renderLayout({
-    title: 'Калькулятор юнит-экономики Wildberries 2026 онлайн (FBO и FBS)',
+    title: 'Калькулятор юнит-экономики Wildberries 2026 онлайн (FBW/FBO и FBS)',
     description:
-      'Точный калькулятор прибыли Wildberries (WB): комиссии по категориям, логистика по литрам и коэффициенту склада, учёт выкупа и возвратов, реклама ДРР, налог УСН 6% и 15%.',
+      'Точный калькулятор прибыли Wildberries (FBW/FBO и FBS) 2026: сетка логистики до 1 л (23–32 ₽) и свыше 1 л (46 + 14 ₽/л дробно), коэффициент FBW 170%, обратная доставка по базе, хранение и налоги.',
     canonicalPath: '/wb/',
     activeNav: 'wb',
     bodyHtml:
       renderCalculatorWidget({
-        heading: 'Калькулятор прибыли Wildberries (FBO / FBS)',
-        lead: 'Учитывает комиссию WB, объём упаковки в литрах, коэффициент склада, покатушки при возвратах, хранение, эквайринг и налоги.',
+        heading: 'Калькулятор прибыли Wildberries (FBW / FBS)',
+        lead: 'Учитывает комиссию WB, сетку FBW до 1 л (23–32 ₽) и свыше 1 л (46 + 14 ₽/л без округления вверх), стандартный коэффициент 170% (×1.70), обратную логистику по базовому тарифу и ручные тарифы для зафиксированных поставок.',
         defaultMarketplace: 'wb',
         defaultCategorySlug: 'odezhda',
         showMarketplaceSwitch: false,
@@ -555,10 +555,14 @@ writePage(
                   const stor = Math.round(est.storagePerDay * 25);
                   const diffBatch = Math.round((koledinoEff - eff) * 100);
                   const diffStr = diffBatch > 0 ? `+${diffBatch.toLocaleString('ru-RU')} ₽ экономии` : diffBatch < 0 ? `${diffBatch.toLocaleString('ru-RU')} ₽` : 'база МО';
+                  const fmtDeliv = (v) => {
+                    const hasCents = Math.abs(v - Math.round(v)) > 0.004;
+                    return `${v.toLocaleString('ru-RU', { minimumFractionDigits: hasCents ? 2 : 0, maximumFractionDigits: hasCents ? 2 : 0 })} ₽`;
+                  };
                   return `<tr>
                     <td><strong>${esc(w.name)}</strong><div class="small muted">${esc(w.note)}</div></td>
                     <td class="num">×${w.coef.toFixed(2)}</td>
-                    <td class="num">${est.delivery} ₽</td>
+                    <td class="num">${fmtDeliv(est.delivery)}<div class="small muted">возврат ${fmtDeliv(est.returnCost)}</div></td>
                     <td class="num"><strong>${eff} ₽</strong></td>
                     <td class="num">${stor} ₽</td>
                     <td class="num" style="color:${diffBatch > 0 ? '#059669' : diffBatch < 0 ? '#dc2626' : '#52607a'};font-weight:600;">${diffStr}</td>
