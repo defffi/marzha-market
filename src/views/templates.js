@@ -206,7 +206,7 @@ export function renderLayout({
           <li><a href="${hrefPath('ozon/')}">Калькулятор Ozon</a></li>
           <li><a href="${hrefPath('compare/')}">Сравнение WB vs Ozon</a></li>
           <li><a href="${hrefPath('price-finder/')}">Подбор цены под маржу</a></li>
-          <li><a href="${hrefPath('warehouses/')}">Логистика по складам и ИЛ</a></li>
+          <li><a href="${hrefPath('warehouses/')}">Логистика WB и Ozon</a></li>
           <li><a href="${hrefPath('taxes/')}">Налоги селлера 2026 (УСН/НДС)</a></li>
           <li><a href="${hrefPath('ip-vs-samozanyatyy/')}">Самозанятый или ИП на МП</a></li>
         </ul>
@@ -318,7 +318,7 @@ export function renderCalculatorWidget({
 
             <div class="divider">Комиссия, склад и возвраты («покатушки»)</div>
             <div class="field mb-12">
-              <label class="label" for="mmWarehousePreset">Быстрый выбор склада WB / Индекса локализации Ozon</label>
+              <label class="label" for="mmWarehousePreset">Быстрый выбор склада WB / условного сценария Ozon</label>
               <select id="mmWarehousePreset" class="select">
                 <option value="custom">Свой коэффициент вручную</option>
                 ${WAREHOUSES.map(
@@ -547,7 +547,7 @@ export function renderCategorySeoExtras(cat) {
         <div class="grid-2 mt-20">
           <div class="card pad">
             <h2>Пример сравнения WB vs Ozon для «${esc(cat.shortName)}»</h2>
-            <p class="small muted mt-6">При цене ${fmtRub(cat.defaults.price)}, закупке ${fmtRub(cat.defaults.cost)}, выкупе ${cat.buyoutPct}%, налоге УСН 6%, WB FBW ×1.70 и Ozon ИЛ ×1.00:</p>
+            <p class="small muted mt-6">При цене ${fmtRub(cat.defaults.price)}, закупке ${fmtRub(cat.defaults.cost)}, выкупе ${cat.buyoutPct}%, налоге УСН 6%, WB FBW ×1.70 и Ozon условная база ×1.00:</p>
             <table class="data-table mt-12">
               <thead>
                 <tr><th>Показатель</th><th class="num">Wildberries</th><th class="num">Ozon</th></tr>

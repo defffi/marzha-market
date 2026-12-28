@@ -5,10 +5,10 @@
 
 export const WAREHOUSES = [
   { id: 'wb-fbw-170', mp: 'wb', kind: 'current', name: 'WB · Стандарт FBW по РФ (×1.70)', short: 'FBW 170% ×1.70', coef: 1.7, note: 'Единый актуальный коэффициент для новых обычных FBW-поставок' },
-  { id: 'ozon-il-high', mp: 'ozon', kind: 'current', name: 'Ozon · Высокий ИЛ 75–100% (×0.85)', short: 'Ozon ИЛ 75%+ ×0.85', coef: 0.85, note: 'Актуально: скидка за распределение по кластерам (+ до 25 ₽ до ПВЗ)' },
-  { id: 'ozon-il-norm', mp: 'ozon', kind: 'current', name: 'Ozon · Базовый ИЛ 65–74% (×1.00)', short: 'Ozon ИЛ норма ×1.00', coef: 1.0, note: 'Актуально: стандартный тариф без наценки (+ до 25 ₽ до ПВЗ)' },
-  { id: 'ozon-il-low', mp: 'ozon', kind: 'current', name: 'Ozon · Низкий ИЛ 50–64% (×1.35)', short: 'Ozon ИЛ <65% ×1.35', coef: 1.35, note: 'Актуально: отгрузка из 1 кластера на всю РФ (+ до 25 ₽ до ПВЗ)' },
-  { id: 'ozon-il-min', mp: 'ozon', kind: 'current', name: 'Ozon · Без локализации <50% (×1.65)', short: 'Ozon ИЛ <50% ×1.65', coef: 1.65, note: 'Актуально: максимальная наценка логистики (+ до 25 ₽ до ПВЗ)' },
+  { id: 'ozon-il-high', mp: 'ozon', kind: 'ozon-scenario', name: 'Ozon · Условный сценарий «дешевле базы» (×0.85)', short: 'Ozon сценарий ×0.85', coef: 0.85, note: 'Моделирование, не официальный тариф Ozon (+ до 25 ₽ до ПВЗ)' },
+  { id: 'ozon-il-norm', mp: 'ozon', kind: 'ozon-scenario', name: 'Ozon · Условная база (×1.00)', short: 'Ozon база ×1.00', coef: 1.0, note: 'Базовая ставка без поправки на маршрут (+ до 25 ₽ до ПВЗ)' },
+  { id: 'ozon-il-low', mp: 'ozon', kind: 'ozon-scenario', name: 'Ozon · Условный сценарий «дороже базы» (×1.35)', short: 'Ozon сценарий ×1.35', coef: 1.35, note: 'Моделирование, не официальный тариф Ozon (+ до 25 ₽ до ПВЗ)' },
+  { id: 'ozon-il-min', mp: 'ozon', kind: 'ozon-scenario', name: 'Ozon · Условный сценарий «значительно дороже» (×1.65)', short: 'Ozon сценарий ×1.65', coef: 1.65, note: 'Моделирование, не официальный тариф Ozon (+ до 25 ₽ до ПВЗ)' },
   { id: 'wb-base', mp: 'wb', kind: 'scenario', name: 'WB · Базовый тариф 100% (×1.00)', short: 'Базовый ×1.00', coef: 1.0, note: 'Справочная база / пользовательский сценарий (не тариф новых FBW)' },
   { id: 'wb-koledino', mp: 'wb', kind: 'scenario', name: 'WB · Коледино, МО — сценарий (×1.85)', short: 'Коледино ×1.85', coef: 1.85, note: 'Исторический / пользовательский коэффициент (для старых фиксаций)' },
   { id: 'wb-podolsk', mp: 'wb', kind: 'scenario', name: 'WB · Подольск, МО — сценарий (×1.65)', short: 'Подольск ×1.65', coef: 1.65, note: 'Исторический / пользовательский коэффициент (для старых фиксаций)' },
@@ -25,6 +25,10 @@ export const WAREHOUSES = [
 export const IP_FIXED_CONTRIB_2026 = 57_390; // Фиксированные взносы ИП «за себя» в 2026 г. (пп. 1 п. 1.2 ст. 430 НК РФ)
 export const IP_EXTRA_1PCT_MAX_2026 = 321_818; // Максимум доп. взноса ИП 1% свыше 300 тыс. ₽ в 2026 г. (пп. 2 п. 1.2 ст. 430 НК РФ)
 export const OZON_LAST_MILE_MAX_2026 = 25; // Доставка до места выдачи Ozon (FBO/FBS по РФ, п. 2.9 тарифов с 01.12.2026): не более 25 ₽
+// Ozon отменил отдельную наценку за нелокальную продажу с 09.07.2026: логистика зависит от цены, объёма и маршрута.
+// Коэффициенты ozon-il-* выше — условные сценарии моделирования (id сохранены для совместимости с localStorage).
+export const OZON_TARIFFS_URL = 'https://seller-edu.ozon.ru/libra/commissions-tariffs/legal-information/full-actual-commissions'; // пп. 2.1.1 и 2.4.3
+export const OZON_LOCALITY_URL = 'https://seller-edu.ozon.ru/analytics-and-metrics/graphs/planirovanie-postavok/lokalnost-prodaj/lokalnost-prodaj';
 export const WB_DEFAULT_FBW_COEF_2026 = 1.7; // Стандартный коэффициент логистики FBW Wildberries (170%) по инструкции WB (декабрь 2026)
 export const WB_SUB_LITER_TARIFFS_2026 = [
   { maxLiters: 0.2, price: 23 },

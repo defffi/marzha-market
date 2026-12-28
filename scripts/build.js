@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { siteConfig } from '../config/site.config.js';
 import { CATEGORIES } from '../src/data/categories.js';
-import { WAREHOUSES, estimateLogistics, calcVolumeLiters, compareTaxRegimes } from '../src/lib/calc-engine.js';
+import { WAREHOUSES, estimateLogistics, calcVolumeLiters, compareTaxRegimes, OZON_TARIFFS_URL, OZON_LOCALITY_URL } from '../src/lib/calc-engine.js';
 import {
   esc,
   hrefPath,
@@ -109,7 +109,7 @@ const homeExtras = `
         <a href="${hrefPath('categories/')}" class="btn btn-outline">Все ${CATEGORIES.length} категорий и ниш →</a>
         <a href="${hrefPath('compare/')}" class="btn btn-outline">Сравнить WB vs Ozon →</a>
         <a href="${hrefPath('price-finder/')}" class="btn btn-outline">Подбор цены под маржу →</a>
-        <a href="${hrefPath('warehouses/')}" class="btn btn-outline">Логистика по складам и ИЛ →</a>
+        <a href="${hrefPath('warehouses/')}" class="btn btn-outline">Логистика WB и Ozon →</a>
         <a href="${hrefPath('taxes/')}" class="btn btn-outline">Налоги селлера 2026 →</a>
         <a href="${hrefPath('ip-vs-samozanyatyy/')}" class="btn btn-outline">Самозанятый или ИП →</a>
       </div>
@@ -182,13 +182,13 @@ writePage(
   renderLayout({
     title: 'Калькулятор юнит-экономики Ozon 2026 онлайн (FBO и FBS)',
     description:
-      'Бесплатный онлайн-калькулятор прибыли Ozon 2026: расчёт комиссии, базовой логистики по литрам и ИЛ, доставки до места выдачи (до 25 ₽), обратной логистики, эквайринга, ДРР и налогов УСН/НДС.',
+      'Бесплатный онлайн-калькулятор прибыли Ozon 2026: расчёт комиссии, базовой логистики по литрам с условным коэффициентом маршрута, доставки до места выдачи (до 25 ₽), обратной логистики, эквайринга, ДРР и налогов УСН/НДС.',
     canonicalPath: '/ozon/',
     activeNav: 'ozon',
     bodyHtml:
       renderCalculatorWidget({
         heading: 'Калькулятор прибыли Ozon (FBO / FBS)',
-        lead: 'Учитывает комиссию Ozon, базовую логистику по литрам и ИЛ, доставку до места выдачи (до 25 ₽ по правилам Ozon 2026), обратную логистику, эквайринг, рекламу и налоги.',
+        lead: 'Учитывает комиссию Ozon, базовую логистику по литрам с условным коэффициентом маршрута, доставку до места выдачи (до 25 ₽ по правилам Ozon 2026), обратную логистику, эквайринг, рекламу и налоги.',
         defaultMarketplace: 'ozon',
         defaultCategorySlug: 'elektronika-aksessuary',
         showMarketplaceSwitch: false,
@@ -468,7 +468,7 @@ for (const cat of CATEGORIES) {
   registerUrl(canonicalPath, '0.8');
 }
 
-// 7a. Калькулятор логистики WB FBW и индекса локализации Ozon (/warehouses/)
+// 7a. Калькулятор логистики WB FBW и условных сценариев Ozon (/warehouses/)
 const defaultVol = calcVolumeLiters(28, 18, 10);
 const wbStdBase = estimateLogistics({ marketplace: 'wb', scheme: 'fbo', volumeLiters: defaultVol, price: 1590, warehouseCoef: 1.7 });
 const wbStdEff = (wbStdBase.delivery + (1 - 0.8) * wbStdBase.returnCost) / 0.8;
@@ -509,14 +509,15 @@ const renderWhRowsHtml = (items, isScenario) =>
     .join('');
 
 const whCurrentItems = WAREHOUSES.filter((w) => w.kind === 'current');
-const whScenarioItems = WAREHOUSES.filter((w) => w.kind !== 'current');
+const whOzonScenarioItems = WAREHOUSES.filter((w) => w.kind === 'ozon-scenario');
+const whScenarioItems = WAREHOUSES.filter((w) => w.kind === 'scenario');
 
 writePage(
   'warehouses/index.html',
   renderLayout({
-    title: 'Калькулятор логистики Wildberries FBW (×1.70) и индекса локализации Ozon 2026',
+    title: 'Калькулятор логистики Wildberries FBW (×1.70) и Ozon 2026',
     description:
-      'Рассчитайте стоимость доставки и возврата по актуальному единому тарифу WB FBW (×1.70, сетка до 1 л и дробные литры) и индексу локализации Ozon (+ до 25 ₽ до ПВЗ), а также по историческим и пользовательским коэффициентам.',
+      'Рассчитайте стоимость доставки и возврата по актуальному единому тарифу WB FBW (×1.70, сетка до 1 л и дробные литры), сравните условные сценарии логистики Ozon (+ до 25 ₽ до ПВЗ) и исторические коэффициенты складов WB.',
     canonicalPath: '/warehouses/',
     activeNav: 'warehouses',
     jsonLd: {
@@ -539,17 +540,29 @@ writePage(
             text: 'Для новых обычных FBW-поставок по РФ на Wildberries действует единый стандартный коэффициент ×1,70 (170%): товары до 1 л считаются по сетке 23–32 ₽, свыше 1 л — 46 + 14 ₽/л дробно, а обратная доставка — по базовой ставке ×1,00. Отдельные коэффициенты складов (×1,10–×1,85) приводятся ниже только как исторические и пользовательские сценарии для ранее зафиксированных поставок.',
           },
         },
+        {
+          '@type': 'Question',
+          name: 'Есть ли у Ozon наценка за нелокальную продажу в 2026 году?',
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: 'Нет. С 9 июля 2026 года Ozon отменил отдельную наценку за нелокальную продажу: стоимость логистики зависит от цены товара, объёма и конкретного маршрута доставки по таблицам тарифов Ozon. Коэффициенты ×0,85–×1,65 в калькуляторе — условные сценарии для моделирования, а не официальные тарифы.',
+          },
+        },
       ],
     },
     bodyHtml: `
       <section class="calc-hero">
         <div class="container">
-          <span class="pill">Актуально на 2026 · Единый WB FBW ×1.70 + Индекс локализации Ozon</span>
-          <h1 class="mt-8">Калькулятор логистики Wildberries FBW и индекса локализации Ozon</h1>
-          <p class="muted mt-6">Введите габариты упаковки и процент выкупа — сравните актуальную логистику по единому тарифу WB FBW (×1.70) и кластерам Ozon (доставка до ПВЗ до 25 ₽), а также исторические и пользовательские сценарии коэффициентов.</p>
+          <span class="pill">Актуально на 2026 · Единый WB FBW ×1.70 + условные сценарии Ozon</span>
+          <h1 class="mt-8">Калькулятор логистики Wildberries FBW и Ozon</h1>
+          <p class="muted mt-6">Введите габариты упаковки и процент выкупа — сравните актуальную логистику по единому тарифу WB FBW (×1.70), условные сценарии логистики Ozon (доставка до ПВЗ до 25 ₽), а также исторические и пользовательские сценарии коэффициентов WB.</p>
 
           <div class="card pad mt-16" style="background:#f8fafc;border-left:4px solid #2563eb;">
             <strong>Важно по тарифам WB FBW (актуально на декабрь 2026):</strong> для новых обычных FBW-поставок по РФ действует <strong>единый коэффициент логистики ×1,70 (170%)</strong> (до 1 л — сетка 23–32 ₽, свыше 1 л — 46 + 14 ₽/л дробно; обратная доставка — по базовой ставке ×1,00). Старые коэффициенты отдельных складов (Коледино ×1,85, Невинномысск ×1,10 и др.) вынесены ниже как <strong>исторические и пользовательские сценарии</strong> — для ранее зафиксированных поставок и моделирования, а не как текущие тарифы складов.
+          </div>
+
+          <div class="card pad mt-12" style="background:#fff7ed;border-left:4px solid #f59e0b;">
+            <strong>Важно по логистике Ozon:</strong> с <strong>9 июля 2026 г.</strong> Ozon отменил отдельную наценку за нелокальную продажу — сейчас стоимость логистики зависит от <strong>цены товара, объёма и конкретного маршрута доставки</strong>. Коэффициенты Ozon ×0,85 / ×1,00 / ×1,35 / ×1,65 ниже — <strong>условные сценарии для моделирования</strong>, а не официальные тарифы и не привязка к проценту локальности. Актуальные ставки по маршрутам — в <a href="${OZON_TARIFFS_URL}" target="_blank" rel="noopener">тарифах Ozon (пп. 2.1.1 и 2.4.3)</a>; про локальность — <a href="${OZON_LOCALITY_URL}" target="_blank" rel="noopener">справка Ozon</a>. Доставка до места выдачи — не более 25 ₽.
           </div>
 
           <div class="card pad mt-16 no-print">
@@ -591,8 +604,10 @@ writePage(
                 </tr>
               </thead>
               <tbody id="whTableBody">
-                <tr><td colspan="6" style="background:#eef2ff;font-weight:700;color:#1e3a8a;">Актуальные тарифы 2026: единый WB FBW ×1.70 и Индекс локализации Ozon</td></tr>
+                <tr><td colspan="6" style="background:#eef2ff;font-weight:700;color:#1e3a8a;">Актуальный тариф 2026: единый WB FBW ×1.70</td></tr>
                 ${renderWhRowsHtml(whCurrentItems, false)}
+                <tr><td colspan="6" style="background:#fff7ed;font-weight:700;color:#9a3412;">Условные сценарии Ozon (моделирование, не официальные тарифы) · <a href="${OZON_TARIFFS_URL}" target="_blank" rel="noopener">актуальные таблицы маршрутов Ozon →</a></td></tr>
+                ${renderWhRowsHtml(whOzonScenarioItems, true)}
                 <tr><td colspan="6" style="background:#f8fafc;font-weight:700;color:#475569;">Исторические и пользовательские коэффициенты WB (для старых фиксаций и моделирования — не текущие тарифы новых FBW)</td></tr>
                 ${renderWhRowsHtml(whScenarioItems, true)}
               </tbody>

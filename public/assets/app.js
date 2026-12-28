@@ -16,6 +16,7 @@ import {
   compareTaxRegimes,
   TAX_YEAR_PRESETS,
   WB_DEFAULT_FBW_COEF_2026,
+  OZON_TARIFFS_URL,
 } from './calc-engine.js';
 
 const BOOT = window.__MM_BOOT__ || {};
@@ -731,7 +732,7 @@ function initCommon() {
   }
 }
 
-// ===== 4. КАЛЬКУЛЯТОР ЛОГИСТИКИ WB FBW И ИНДЕКСА ЛОКАЛИЗАЦИИ OZON =====
+// ===== 4. КАЛЬКУЛЯТОР ЛОГИСТИКИ WB FBW И УСЛОВНЫХ СЦЕНАРИЕВ OZON =====
 function initWarehousesMode() {
   const body = document.getElementById('whTableBody');
   if (!body) return;
@@ -791,11 +792,14 @@ function initWarehousesMode() {
         .join('');
 
     const currentItems = WAREHOUSES.filter((wh) => wh.kind === 'current');
-    const scenarioItems = WAREHOUSES.filter((wh) => wh.kind !== 'current');
+    const ozonScenarioItems = WAREHOUSES.filter((wh) => wh.kind === 'ozon-scenario');
+    const scenarioItems = WAREHOUSES.filter((wh) => wh.kind === 'scenario');
 
     body.innerHTML =
-      `<tr><td colspan="6" style="background:#eef2ff;font-weight:700;color:#1e3a8a;">Актуальные тарифы 2026: единый WB FBW ×1.70 и Индекс локализации Ozon</td></tr>` +
+      `<tr><td colspan="6" style="background:#eef2ff;font-weight:700;color:#1e3a8a;">Актуальный тариф 2026: единый WB FBW ×1.70</td></tr>` +
       renderGroup(currentItems, false) +
+      `<tr><td colspan="6" style="background:#fff7ed;font-weight:700;color:#9a3412;">Условные сценарии Ozon (моделирование, не официальные тарифы) · <a href="${OZON_TARIFFS_URL}" target="_blank" rel="noopener">актуальные таблицы маршрутов Ozon →</a></td></tr>` +
+      renderGroup(ozonScenarioItems, true) +
       `<tr><td colspan="6" style="background:#f8fafc;font-weight:700;color:#475569;">Исторические и пользовательские коэффициенты WB (для старых фиксаций и моделирования — не текущие тарифы новых FBW)</td></tr>` +
       renderGroup(scenarioItems, true);
   }
