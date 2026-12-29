@@ -21,6 +21,8 @@ import {
   OZON_LAST_MILE_MAX_2026,
   WB_DEFAULT_FBW_COEF_2026,
   calcWbFbwBaseTariff,
+  getVatExemptionTransition,
+  getDefaultTaxYear,
 } from '../src/lib/calc-engine.js';
 import { CATEGORIES } from '../src/data/categories.js';
 import { fmtRub } from '../src/views/templates.js';
@@ -361,6 +363,32 @@ assert.ok(calculateUnitEconomics({ ...ozonHimiyaBase, price: ozonHimiya25.price 
   const at530m_2027 = compareTaxRegimes({ monthlyRevenue: 530_000_000 / 12, taxYear: 2027 });
   assert.equal(at530m_2026.find((t) => t.id === 'usn6_nds7').eligible, false);
   assert.equal(at530m_2027.find((t) => t.id === 'usn6_nds7').eligible, true);
+}
+
+// Регрессия #10: превышение порога освобождения от НДС в течение года — НДС с 1-го числа следующего месяца
+{
+  // 1 750 000 ₽/мес (21 млн/год), доход прошлого года 0: 20 млн превышены только в декабре → НДС с 01.01.2028
+  const dec = getVatExemptionTransition({ monthlyRevenue: 1_750_000, vatFreeLimit: 20_000_000, prevYearIncome: 0, taxYear: 2027 });
+  assert.equal(dec.status, 'mid_year');
+  assert.equal(dec.exceedMonth, 12);
+  assert.equal(dec.vatMonths, 0);
+  assert.equal(dec.vatFromMonth, 1);
+  assert.equal(dec.vatFromYear, 2028);
+  assert.equal(dec.cumulativeAtExceed, 21_000_000);
+  // 2 000 000 ₽/мес: за 10 мес. ровно 20 млн (не превышение), в ноябре 22 млн → НДС с 1 декабря
+  const nov = getVatExemptionTransition({ monthlyRevenue: 2_000_000, vatFreeLimit: 20_000_000, prevYearIncome: null, taxYear: 2027 });
+  assert.equal(nov.exceedMonth, 11);
+  assert.equal(nov.vatFromMonth, 12);
+  assert.equal(nov.vatFromYear, 2027);
+  assert.equal(nov.vatMonths, 1);
+  // Ровно 20 млн/год — освобождение весь год; прошлый год > 20 млн — НДС весь год
+  assert.equal(getVatExemptionTransition({ monthlyRevenue: 20_000_000 / 12, vatFreeLimit: 20_000_000, taxYear: 2027 }).status, 'exempt_all_year');
+  assert.equal(getVatExemptionTransition({ monthlyRevenue: 1_000_000, vatFreeLimit: 20_000_000, prevYearIncome: 25_000_000, taxYear: 2027 }).status, 'vat_all_year');
+
+  // Год по умолчанию: до 31.12.2026 — 2026, с 01.01.2027 — 2027, позже — последний доступный пресет
+  assert.equal(getDefaultTaxYear(new Date(2026, 11, 31, 23, 59)), 2026);
+  assert.equal(getDefaultTaxYear(new Date(2027, 0, 1, 0, 0)), 2027);
+  assert.equal(getDefaultTaxYear(new Date(2029, 5, 1)), 2027);
 }
 
 console.log(`✓ Unit economics math, unreachable margin guard & 2026 tax limits: OK`);

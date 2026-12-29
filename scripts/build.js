@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { siteConfig } from '../config/site.config.js';
 import { CATEGORIES } from '../src/data/categories.js';
-import { WAREHOUSES, estimateLogistics, calcVolumeLiters, compareTaxRegimes, OZON_TARIFFS_URL, OZON_LOCALITY_URL } from '../src/lib/calc-engine.js';
+import { WAREHOUSES, estimateLogistics, calcVolumeLiters, compareTaxRegimes, OZON_TARIFFS_URL, OZON_LOCALITY_URL, TAX_YEAR_PRESETS, getDefaultTaxYear } from '../src/lib/calc-engine.js';
 import {
   esc,
   hrefPath,
@@ -623,8 +623,12 @@ writePage(
 );
 registerUrl('/warehouses/', '0.9');
 
-// 7b. Калькулятор налогов селлера 2026 (/taxes/)
-const defaultTaxes = compareTaxRegimes({ monthlyRevenue: 450000, monthlyCogs: 160000, monthlyMpFees: 155000 });
+// 7b. Калькулятор налогов селлера (/taxes/)
+// Год по умолчанию = текущий календарный (с 01.01.2027 — 2027); в браузере перепроверяется по дате пользователя.
+const DEFAULT_TAX_YEAR = getDefaultTaxYear();
+const defPreset = TAX_YEAR_PRESETS[DEFAULT_TAX_YEAR];
+const yearSel = (y) => (y === DEFAULT_TAX_YEAR ? ' selected' : '');
+const defaultTaxes = compareTaxRegimes({ monthlyRevenue: 450000, monthlyCogs: 160000, monthlyMpFees: 155000, taxYear: DEFAULT_TAX_YEAR });
 
 writePage(
   'taxes/index.html',
@@ -682,8 +686,8 @@ writePage(
               <div class="field">
                 <label class="label" for="txYear">Налоговый год (лимиты УСН и взносы ИП)</label>
                 <select id="txYear" class="select">
-                  <option value="2026" selected>2026 год (дефлятор 1,090 · лимит УСН 490,5 млн · взносы 57 390 ₽)</option>
-                  <option value="2027">2027 год (дефлятор 1,153 · лимит УСН 518,85 млн · взносы 61 154 ₽)</option>
+                  <option value="2026"${yearSel(2026)}>2026 год (дефлятор 1,090 · лимит УСН 490,5 млн · взносы 57 390 ₽)</option>
+                  <option value="2027"${yearSel(2027)}>2027 год (дефлятор 1,153 · лимит УСН 518,85 млн · взносы 61 154 ₽)</option>
                 </select>
               </div>
               <div class="field">
@@ -696,31 +700,32 @@ writePage(
               <div class="form-row-3 mt-10">
                 <div class="field">
                   <label class="label" for="txLimVatFree">Порог без НДС (ст. 145), ₽/год</label>
-                  <input type="number" id="txLimVatFree" class="input" value="20000000" min="0" step="1000000">
+                  <input type="number" id="txLimVatFree" class="input" value="${defPreset.vatFreeLimit}" min="0" step="1000000">
                 </div>
                 <div class="field">
                   <label class="label" for="txLimNds5">Порог ставки НДС 5% (без НДС), ₽/год</label>
-                  <input type="number" id="txLimNds5" class="input" value="272500000" min="0" step="500000">
+                  <input type="number" id="txLimNds5" class="input" value="${defPreset.nds5Limit}" min="0" step="500000">
                 </div>
                 <div class="field">
                   <label class="label" for="txLimUsnMax">Потолок УСН и НДС 7% (без НДС), ₽/год</label>
-                  <input type="number" id="txLimUsnMax" class="input" value="490500000" min="0" step="500000">
+                  <input type="number" id="txLimUsnMax" class="input" value="${defPreset.usnMaxLimit}" min="0" step="500000">
                 </div>
               </div>
               <div class="form-row-2 mt-10">
                 <div class="field">
                   <label class="label" for="txIpFixed">Фиксированные взносы ИП за год, ₽</label>
-                  <input type="number" id="txIpFixed" class="input" value="57390" min="0" step="100">
+                  <input type="number" id="txIpFixed" class="input" value="${defPreset.ipFixedContrib}" min="0" step="100">
                 </div>
                 <div class="field">
                   <label class="label" for="txIpExtraMax">Максимум доп. взноса ИП 1% за год, ₽</label>
-                  <input type="number" id="txIpExtraMax" class="input" value="321818" min="0" step="100">
+                  <input type="number" id="txIpExtraMax" class="input" value="${defPreset.ipExtraMaxContrib}" min="0" step="100">
                 </div>
               </div>
             </details>
           </div>
 
           <div id="txWinnerBanner" class="winner-banner mt-16"></div>
+          <div id="txVatNote" class="card pad mt-12" style="display:none;background:#fff7ed;border-left:4px solid #f59e0b;"></div>
 
           <div class="table-scroll card pad mt-16">
             <table class="data-table">
@@ -818,8 +823,8 @@ writePage(
               <div class="field">
                 <label class="label" for="ipYear">Налоговый год</label>
                 <select id="ipYear" class="select">
-                  <option value="2026" selected>2026 год (УСН до 490,5 млн ₽ · взносы 57 390 ₽)</option>
-                  <option value="2027">2027 год (УСН до 518,85 млн ₽ · взносы 61 154 ₽)</option>
+                  <option value="2026"${yearSel(2026)}>2026 год (УСН до 490,5 млн ₽ · взносы 57 390 ₽)</option>
+                  <option value="2027"${yearSel(2027)}>2027 год (УСН до 518,85 млн ₽ · взносы 61 154 ₽)</option>
                 </select>
               </div>
               <div class="field">

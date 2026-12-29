@@ -17,6 +17,10 @@ import {
   TAX_YEAR_PRESETS,
   WB_DEFAULT_FBW_COEF_2026,
   OZON_TARIFFS_URL,
+  getDefaultTaxYear,
+  getVatExemptionTransition,
+  RU_MONTHS_PREP,
+  RU_MONTHS_GEN,
 } from './calc-engine.js';
 
 const BOOT = window.__MM_BOOT__ || {};
@@ -811,6 +815,26 @@ function initWarehousesMode() {
 }
 
 // ===== 5. КАЛЬКУЛЯТОР НАЛОГОВ СЕЛЛЕРА 2026–2027 =====
+const SINGLE_RATE_CAVEAT =
+  'Расчёт — сценарий с одной ставкой на весь год: переход на НДС и между ставками НДС в течение года не моделируется.';
+
+// Текст о месяце потери освобождения от НДС (НДС — с 1-го числа месяца, следующего за месяцем превышения)
+function vatTransitionText(tr, rev, vatFreeLimit) {
+  if (!tr || tr.status !== 'mid_year') return '';
+  const head = `При равномерных продажах ${fmtRub(rev)}/мес порог освобождения от НДС (${fmtRub(vatFreeLimit)}) превышается в ${RU_MONTHS_PREP[tr.exceedMonth - 1]} ${tr.year} г. (накопленный доход ${fmtRub(tr.cumulativeAtExceed)}) — НДС начисляется с 1 ${RU_MONTHS_GEN[tr.vatFromMonth - 1]} ${tr.vatFromYear} г.`;
+  return tr.vatMonths === 0
+    ? `${head}, поэтому весь ${tr.year} год фактически проходит на УСН без НДС.`
+    : `${head}: ${tr.exemptMonths} мес. без НДС и ${tr.vatMonths} мес. с НДС.`;
+}
+
+function applyDefaultTaxYear(selectId, onChange) {
+  const el = document.getElementById(selectId);
+  const def = getDefaultTaxYear();
+  if (el && TAX_YEAR_PRESETS[def] && el.value !== String(def)) {
+    el.value = String(def);
+    if (onChange) onChange(def);
+  }
+}
 function initTaxesMode() {
   const body = document.getElementById('txTableBody');
   if (!body) return;
@@ -870,6 +894,12 @@ function initTaxesMode() {
     const usnMaxMln = (customLimits.usnMaxLimit / 1_000_000).toLocaleString('ru-RU');
     const nds7Row = list.find((t) => t.id === 'usn6_nds7');
     const exVatAt7 = nds7Row ? nds7Row.taxIncomeAnnual : Math.round((annualRevenue * 100) / 107);
+    const vatTr = getVatExemptionTransition({
+      monthlyRevenue,
+      vatFreeLimit: customLimits.vatFreeLimit,
+      prevYearIncome,
+      taxYear,
+    });
 
     if (banner) {
       if (!winner) {
@@ -892,6 +922,24 @@ function initTaxesMode() {
         } else {
           banner.textContent = `🏆 Оптимальный режим в ${taxYear} г.${exVatNote}: «${winner.name}» (чистая прибыль ${fmtRub(winner.netProfit)}/мес)`;
         }
+        if (winner.ndsRate > 0 && vatTr.status === 'mid_year') {
+          banner.textContent = `📐 Сценарий: НДС ${winner.ndsRate}% весь ${taxYear} год. ${banner.textContent}`;
+        }
+      }
+    }
+
+    const vatNoteEl = document.getElementById('txVatNote');
+    if (vatNoteEl) {
+      if (vatTr.status === 'mid_year' && (!winner || winner.ndsRate > 0)) {
+        const decemberHint =
+          vatTr.vatMonths === 0
+            ? ` Строки «без НДС» в таблице помечены по годовому обороту, но именно они ближе к фактическому результату за ${taxYear} г.`
+            : '';
+        vatNoteEl.textContent = `⚠️ ${vatTransitionText(vatTr, monthlyRevenue, customLimits.vatFreeLimit)} ${SINGLE_RATE_CAVEAT}${decemberHint}`;
+        vatNoteEl.style.display = '';
+      } else {
+        vatNoteEl.textContent = '';
+        vatNoteEl.style.display = 'none';
       }
     }
 
@@ -936,6 +984,7 @@ function initTaxesMode() {
   ].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', renderTx);
   });
+  applyDefaultTaxYear('txYear', applyYearPresetToInputs);
   renderTx();
 }
 
@@ -978,14 +1027,29 @@ function initIpVsNpdMode() {
     const nds5Mln = (preset.nds5Limit / 1_000_000).toLocaleString('ru-RU');
     const usnMaxMln = (preset.usnMaxLimit / 1_000_000).toLocaleString('ru-RU');
     const exVatAt7 = Math.round((annualRev * 100) / 107);
+    const vatTr = getVatExemptionTransition({
+      monthlyRevenue: rev,
+      vatFreeLimit: preset.vatFreeLimit,
+      prevYearIncome,
+      taxYear,
+    });
+    const transitionNote =
+      bestIp && bestIp.ndsRate > 0 && vatTr.status === 'mid_year'
+        ? ` ⚠️ ${vatTransitionText(vatTr, rev, preset.vatFreeLimit)} ${SINGLE_RATE_CAVEAT}`
+        : '';
+    // Пока действует освобождение, НДС не начисляется: с порогом сравнивается вся сумма продаж (а не доход «за вычетом НДС 5%»)
+    const vatFreeReason =
+      prevYearIncome !== null && prevYearIncome > preset.vatFreeLimit
+        ? `доход прошлого года (${fmtRub(prevYearIncome)}) превышает порог освобождения от НДС (${vatFreeMln} млн ₽)`
+        : `доход ${fmtRub(annualRev)}/год превышает порог освобождения от НДС (${vatFreeMln} млн ₽ в ${taxYear} г.)`;
 
     let vatRegimeNote = '';
     if (!bestIp) {
       vatRegimeNote = ` УСН недоступна в выбранном сценарии (со ставками НДС 5% / 7% лимит ${usnMaxMln} млн ₽ без НДС в ${taxYear} г. превышен).`;
     } else if (bestIp.ndsRate === 7) {
-      vatRegimeNote = ` При продажах ${fmtRub(annualRev)}/год налоговый доход без НДС составляет ${fmtRub(bestIp.taxIncomeAnnual)}/год (диапазон ${nds5Mln}–${usnMaxMln} млн ₽ в ${taxYear} г.) — применяется УСН с НДС 7%, рекомендуем «${bestIp.name}».`;
+      vatRegimeNote = ` При продажах ${fmtRub(annualRev)}/год налоговый доход без НДС составляет ${fmtRub(bestIp.taxIncomeAnnual)}/год (диапазон ${nds5Mln}–${usnMaxMln} млн ₽ в ${taxYear} г.) — применяется УСН с НДС 7%, рекомендуем «${bestIp.name}».${transitionNote}`;
     } else if (bestIp.ndsRate === 5) {
-      vatRegimeNote = ` Налоговый доход без НДС (${fmtRub(bestIp.taxIncomeAnnual)}/год${prevYearIncome ? `, прошлый год ${fmtRub(prevYearIncome)}` : ''}) превышает порог освобождения от НДС (${vatFreeMln} млн ₽ в ${taxYear} г.) — УСН без НДС недоступна, оптимален режим «${bestIp.name}».`;
+      vatRegimeNote = ` В расчёте на весь год ${vatFreeReason} — УСН без НДС недоступна, оптимален режим «${bestIp.name}» (налоговый доход без НДС 5% — ${fmtRub(bestIp.taxIncomeAnnual)}/год).${transitionNote}`;
     } else {
       vatRegimeNote = ` Оптимальный режим без НДС в ${taxYear} г. (до ${vatFreeMln} млн ₽/год): «${bestIp.name}».`;
     }
@@ -1033,6 +1097,7 @@ function initIpVsNpdMode() {
     document.getElementById(id)?.addEventListener('input', renderIp);
     document.getElementById(id)?.addEventListener('change', renderIp);
   });
+  applyDefaultTaxYear('ipYear');
   renderIp();
 }
 

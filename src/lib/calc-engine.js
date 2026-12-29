@@ -71,6 +71,46 @@ export const TAX_YEAR_PRESETS = {
   },
 };
 
+/** Налоговый год по умолчанию: текущий календарный год (или ближайший прошедший из доступных пресетов). */
+export function getDefaultTaxYear(now = new Date()) {
+  const years = Object.keys(TAX_YEAR_PRESETS).map(Number).sort((a, b) => a - b);
+  const cur = now.getFullYear();
+  const past = years.filter((y) => y <= cur);
+  return past.length ? past[past.length - 1] : years[0];
+}
+
+export const RU_MONTHS_PREP = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+export const RU_MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+
+/**
+ * Когда при равномерных продажах теряется освобождение от НДС на УСН (п. 1 ст. 145 / п. 3 ст. 346.11 НК РФ):
+ * если накопленный доход с начала года превысил порог, НДС исчисляется с 1-го числа следующего месяца.
+ * Превышение в декабре → НДС с января следующего года (Разъяснение ФНС от 28.12.2026).
+ * Пока действует освобождение, НДС не начисляется — в лимит идёт вся сумма продаж.
+ */
+export function getVatExemptionTransition({ monthlyRevenue, vatFreeLimit, prevYearIncome = null, taxYear }) {
+  const rev = Math.max(0, Number(monthlyRevenue) || 0);
+  const limit = Math.max(0, Number(vatFreeLimit) || 0);
+  const year = Number(taxYear) || getDefaultTaxYear();
+  const prev =
+    prevYearIncome === null || prevYearIncome === undefined || String(prevYearIncome).trim() === ''
+      ? null
+      : Math.max(0, Number(prevYearIncome) || 0);
+  if (prev !== null && prev > limit) return { status: 'vat_all_year', year };
+  if (rev * 12 <= limit) return { status: 'exempt_all_year', year };
+  const exceedMonth = Math.min(12, Math.floor(limit / rev) + 1); // первый месяц, когда накопленный доход > порога
+  return {
+    status: 'mid_year',
+    year,
+    exceedMonth,
+    exemptMonths: exceedMonth,
+    vatMonths: 12 - exceedMonth,
+    vatFromMonth: exceedMonth === 12 ? 1 : exceedMonth + 1,
+    vatFromYear: exceedMonth === 12 ? year + 1 : year,
+    cumulativeAtExceed: Math.round(exceedMonth * rev),
+  };
+}
+
 export function calcIpMonthlyContributions(
   annualContribBase,
   { fixedContrib = IP_FIXED_CONTRIB_2026, extraMaxContrib = IP_EXTRA_1PCT_MAX_2026 } = {}
